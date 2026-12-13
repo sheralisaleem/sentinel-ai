@@ -1,0 +1,23 @@
+'use client';
+
+import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, SkipForward } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import { tickLabel } from './model';
+import { useSimulation } from './simulation';
+
+export function Playback() {
+  const { tick, total, latest, playing, stepping, speed, play, go, step, setSpeed } = useSimulation();
+  const action = playing ? 'Pause run' : tick === total ? 'Replay from start' : tick ? 'Resume run' : 'Start run';
+  return <div className="playback">
+    <button type="button" className="button primary play-toggle" onClick={play}>{playing ? <Pause size={14} aria-hidden="true"/> : <Play size={14} aria-hidden="true"/>}{action}</button>
+    <div className="tick-buttons">
+      <button type="button" className="icon-button jump" aria-label="Reset to tick zero" title="Reset to tick zero" onClick={() => go(0)} disabled={!tick}><RotateCcw size={15} aria-hidden="true"/></button>
+      <button type="button" className="icon-button" aria-label="Previous tick" title="Previous tick" onClick={() => go(tick - 1)} disabled={!tick}><ChevronLeft size={19} aria-hidden="true"/></button>
+      <button type="button" className="icon-button" aria-label="Next tick" title="Next tick" onClick={step} disabled={stepping || tick >= total}><ChevronRight size={19} aria-hidden="true"/></button>
+      <button type="button" className="icon-button jump" aria-label="Latest recorded tick" title="Latest recorded tick" onClick={() => go(latest)} disabled={tick >= latest}><SkipForward size={15} aria-hidden="true"/></button>
+    </div>
+    <input className="timeline-range" type="range" name="tick" aria-label="Simulation tick" aria-valuetext={`Tick ${tick}; ${latest} of ${total} recorded`} min="0" max={total || 1} step="1" disabled={!latest} value={tick} onChange={event => go(Number(event.target.value))} style={{ '--progress': `${total ? tick / total * 100 : 0}%`, '--recorded': `${total ? latest / total * 100 : 0}%` } as CSSProperties}/>
+    <span className="tick-count"><strong>{tickLabel(tick)}</strong><span>/ {tickLabel(total)}</span></span>
+    <label className="speed-label"><span className="sr-only">Playback speed</span><select name="speed" value={speed} onChange={event => setSpeed(Number(event.target.value))}><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+  </div>;
+}
