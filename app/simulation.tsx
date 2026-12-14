@@ -166,8 +166,9 @@ export function SimulationProvider({ children, initialSeed = 47, initialOrigin =
   const [muted, setMuted] = useState(false);
   const alertMuted = parent?.alertMuted ?? muted;
   const setAlertMuted = parent?.setAlertMuted ?? setMuted;
-  const [enabled, setEnabled] = useState(path !== '/agents');
-  useEffect(() => { if (path !== '/agents') setEnabled(true); }, [path]);
+  const needsSimulation = path !== '/agents' && path !== '/messages';
+  const [enabled, setEnabled] = useState(needsSimulation);
+  useEffect(() => { if (needsSimulation) setEnabled(true); }, [needsSimulation]);
   const simulation = useSimulationState(enabled, initialSeed, initialOrigin, initialStaffing, autoStart, alertMuted, initialCatalog);
   return <Context.Provider value={{ ...simulation, alertMuted, setAlertMuted }}>{children}</Context.Provider>;
 }

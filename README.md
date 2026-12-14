@@ -31,7 +31,7 @@ For a production build, run `npm run build` and then `npm start`. See [howtorun.
 | [Operations](http://localhost:3000/) | Choose a fire origin, start the live simulation, track the emergency call queue and shelter capacity, and follow individual crews across the district. |
 | **Presenter mode** | Start a separate live run inside Operations. Follow one civilian group through sighting, rescue, transport, and shelter arrival. Use the saved replay of the same setup if the live run stalls. |
 | [Agent Lab](http://localhost:3000/agents) | Browse all seven roles, their observations and memory, decision flow, relationships, and example messages. Select an available action to see what it does and the Python excerpt that implements it. |
-| [Message Flow](http://localhost:3000/messages) | Follow exchanges on the agent network. Filter by role, performative, or search text. Inspect packet payloads and follow discussions by correlation ID. |
+| [Message Flow](http://localhost:3000/messages) | Replay one civilian group's handoff as an animated sequence diagram using the current run settings. Play or step through individual messages, open the full log, or inspect the selected packet and its conversation. |
 | [Evaluation](http://localhost:3000/evaluation) | Run paired experiments, replay a full and baseline run on a shared timeline, compare metrics across seeds, and export a CSV. |
 
 Operations interpolates movement between recorded ticks, animates the spreading fire and evacuation handoffs, and adds readable event popups as new information arrives. On a wide district view, emergency calls and evacuation status sit beside the city. On smaller displays or at closer zooms, they move below the map. Choose **Light**, **Dark**, or **System** from the theme menu. The interface also supports reduced motion.
@@ -152,7 +152,7 @@ The backend owns the simulation state. Each tick advances the hazard, runs **Sco
 | --- | --- |
 | [server/districts.py](server/districts.py) | Scenario setup, street and air networks, shelter placement, and incident deployment. |
 | [server/world.py](server/world.py) | State, seeded fire spread, route search, emergency calls, and frame serialization. |
-| [server/policies.py](server/policies.py) | Decision rules, dispatch, routing, resource use, and evacuation handoffs. |
+| [server/agents/](server/agents/) | One Python module per agent role, with its decisions and actions. The package registry wires them into the tick scheduler. |
 | [server/catalog.py](server/catalog.py) and [server/agent_directory.py](server/agent_directory.py) | Role profiles, packet relationships, simulated triage cards, and Agent Lab code excerpts. |
 | [server/api.py](server/api.py) | LangGraph schedule, live sessions, recordings, and paired evaluation. |
 | [app/simulation.tsx](app/simulation.tsx) and [app/model.ts](app/model.ts) | Browser run state, playback, and API record types. |

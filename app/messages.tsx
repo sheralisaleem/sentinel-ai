@@ -1,161 +1,254 @@
 'use client';
 
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowRight, ArrowUpRight, Braces, ChevronDown, ChevronLeft, ChevronRight, GitBranch, Network, Radio, Search } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { activeScenario, api, maxCrews, msgColors, setupQuery, tickLabel, unitCode, type Catalog, type Message, type Performative, type Pos, type Role, type Run } from './model';
+import { ArrowRight, Braces, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, GitBranch, Pause, Play, Radio, Search } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { eventFromPacket } from './mission-events';
+import { MessageSequence, receiverOf, senderOf, type SequenceEntry, type TransferPhase } from './message-sequence';
+import { activeScenario, api, coordinate, maxCrews, setupQuery, tickLabel, unitProfiles, type Message, type Performative, type Pos,
+  type Profile, type Run, type RunSetup, type UnitId, type UnitProfile } from './model';
 import { useSimulation } from './simulation';
-import { Empty, MessageBadge, RoleIcon, SectionTitle, roleIcons } from './ui';
+import { Empty, Logo, MessageBadge, RoleIcon, SectionTitle } from './ui';
+import './messages.css';
 
-const positions: Record<Role, Pos> = { scout: [95, 111], command: [277, 56], fire: [465, 65], logistics: [638, 120], rescue: [155, 257], medical: [376, 258], shelter: [613, 263] };
+type Recording = Run & { profiles: Profile[] };
+type PacketLink = { setup: RunSetup; packetId?: string; error?: string };
 
-function MessageNetwork({ catalog, packets, selected, filter, onFilter }: { catalog: Catalog; packets: Message[]; selected?: Message; filter: string; onFilter: (role: Role) => void }) {
-  const pairs = [...new Map(catalog.relationships.map(rel => [[rel.from, rel.to].sort().join(':'), rel])).values()];
-  return <svg className="network" viewBox="0 0 730 330" role="group" aria-label="Agent communication network">
-    <defs><pattern id="network-dot" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".8" fill="var(--border-strong)" opacity=".5"/></pattern></defs>
-    <rect width="730" height="330" fill="url(#network-dot)"/>
-    {pairs.map(({ from, to }) => {
-      const [x, y] = positions[from];
-      const [a, b] = positions[to];
-      const onEdge = (packet: Message) => packet.sender === from && packet.receiver === to || packet.sender === to && packet.receiver === from;
-      const edgePackets = packets.filter(onEdge);
-      const hot = selected && onEdge(selected);
-      const renderedFrom = hot ? positions[selected.sender] : [x, y];
-      const renderedTo = hot ? positions[selected.receiver] : [a, b];
-      const path = `M${renderedFrom.join(' ')} L${renderedTo.join(' ')}`;
-      const fill = hot ? msgColors[selected.type] : edgePackets.length ? 'var(--fog)' : 'var(--border-strong)';
-      return <g key={`${from}-${to}`}>
-        <path d={path} fill="none" stroke={fill} strokeOpacity={hot ? .94 : .65} strokeWidth={hot ? 1.85 : 1} strokeDasharray={hot ? '5 5' : edgePackets.length ? undefined : '3 5'}/>
-        {hot && <circle className="motion-dot" r="4" fill={fill} key={selected.id}><animateMotion dur="1.4s" path={path}/></circle>}
-        {edgePackets.length > 0 && <g transform={`translate(${(x + a) / 2},${(y + b) / 2})`}><rect x="-10" y="-9" width="20" height="18" rx="4" fill="var(--surface)" stroke={fill} strokeOpacity=".6"/><text y="3.5" textAnchor="middle" fill={hot ? fill : 'var(--text)'}>{edgePackets.length}</text></g>}
-        <title>{from} and {to}: {edgePackets.length} packets through selected tick</title>
-      </g>;
-    })}
-    {catalog.roles.map(role => {
-      const Icon = roleIcons[role.id];
-      const [x, y] = positions[role.id];
-      const isActive = filter === role.id || selected?.sender === role.id || selected?.receiver === role.id;
-      const color = `var(--role-${role.id})`;
-      return <g key={role.id} transform={`translate(${x},${y})`} className="network-node" role="button" tabIndex={0} aria-label={`Filter messages for ${role.name}`} aria-pressed={filter === role.id}
-        onClick={() => onFilter(role.id)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onFilter(role.id); } }}>
-        <circle r={isActive ? 30 : 25} fill={color} fillOpacity={isActive ? .16 : .07} stroke={color} strokeOpacity={isActive ? .65 : .3}/>
-        <circle r="18" fill="var(--surface)" stroke={color} strokeWidth="1.2"/><Icon x={-9} y={-9} size={18} color={color}/>
-        <rect x="-43" y="29" width="86" height="21" rx="4" fill="var(--surface)" stroke={color} strokeOpacity=".28"/><text y="43" textAnchor="middle" fill={color}>{role.short}</text>
-      </g>;
-    })}
-  </svg>;
+const groupOf = (packet?: Message) => typeof packet?.payload.group_id === 'string' ? packet.payload.group_id : undefined;
+
+function resolveRecording(params: Pick<URLSearchParams, 'get' | 'has'>, current: RunSetup): PacketLink {
+  const packetId = params.get('packet') ?? undefined;
+  if (!packetId || !['scenario', 'seed', 'origin', 'medical_units', 'rescue_units'].some(key => params.has(key))) {
+    return { setup: current, packetId };
+  }
+
+  const scenario = params.get('scenario');
+  if (scenario && scenario !== activeScenario) return { setup: current, error: 'This message belongs to a district that is no longer available.' };
+  const seedValue = params.get('seed') ?? String(current.seed);
+  const seed = Number(seedValue);
+  if (!/^\d+$/.test(seedValue) || seed > 1_000_000) return { setup: current, error: 'This message link has an invalid seed.' };
+  const originValue = params.get('origin');
+  if (originValue !== null && !/^\d{1,3},\d{1,3}$/.test(originValue)) return { setup: current, error: 'This message link has an invalid fire origin.' };
+  const origin = originValue === null ? null : originValue.split(',').map(Number) as Pos;
+  const medical_units = Number(params.get('medical_units') ?? 1);
+  const rescue_units = Number(params.get('rescue_units') ?? 1);
+  if (![medical_units, rescue_units].every(count => Number.isInteger(count) && count >= 1 && count <= maxCrews)) {
+    return { setup: current, error: 'This message link has invalid crew counts.' };
+  }
+  return { setup: { scenario: activeScenario, seed, origin, medical_units, rescue_units }, packetId };
 }
 
 export function Messages() {
-  const { catalog, run, tick, latest, total, go, step, stepping, configure, loading, viewRecording } = useSimulation();
+  const { scenario, seed, origin, staffing } = useSimulation();
   const params = useSearchParams();
-  const requested = params.get('packet');
-  const requestedScenario = params.get('scenario');
-  const retiredScenario = requestedScenario !== null && requestedScenario !== activeScenario;
-  const seedValue = params.get('seed');
-  const seedNumber = Number(seedValue);
-  const requestedSeed = seedValue && Number.isInteger(seedNumber) && seedNumber >= 0 && seedNumber <= 1_000_000 ? seedNumber : undefined;
-  const requestedOrigin = params.get('origin');
-  const requestedMedical = Number(params.get('medical_units') ?? 1);
-  const requestedRescue = Number(params.get('rescue_units') ?? 1);
-  const [selectedId, setSelectedId] = useState<string>();
-  const [type, setType] = useState('all');
-  const [agent, setAgent] = useState('all');
-  const [query, setQuery] = useState('');
-  const [allTicks, setAllTicks] = useState(false);
-  const [linkError, setLinkError] = useState('');
-  const loadedLink = useRef<string | null>(null);
-  useEffect(() => {
-    if (!requested || retiredScenario) { loadedLink.current = null; setLinkError(''); return; }
-    const key = `${requested}/${requestedScenario ?? ''}/${requestedSeed ?? ''}/${requestedOrigin ?? ''}/${requestedMedical}/${requestedRescue}`;
-    if (!catalog || !run || loading || key === loadedLink.current) return;
-    if (requestedSeed !== undefined || requestedOrigin !== null) {
-      const map = catalog.scenarios.find(item => item.id === run.scenario)?.map;
-      let origin: Pos | null = null;
-      if (requestedOrigin !== null) {
-        const [x, y] = requestedOrigin.split(',').map(Number);
-        if (!/^\d{1,3},\d{1,3}$/.test(requestedOrigin) || !map || x >= map.columns || !map.points[y * map.columns + x]) {
-          loadedLink.current = key;
-          setLinkError('This link has an invalid fire origin.');
-          return;
-        }
-        origin = [x, y];
-      }
-      const seed = requestedSeed ?? run.seed;
-      if (![requestedMedical, requestedRescue].every(count => Number.isInteger(count) && count >= 1 && count <= maxCrews)) {
-        loadedLink.current = key;
-        setLinkError('This link has invalid crew counts.');
-        return;
-      }
-      const next = { scenario: run.scenario, seed, origin, medical_units: requestedMedical, rescue_units: requestedRescue };
-      if (setupQuery(next) !== setupQuery(run)) {
-        configure(seed, origin, { medical_units: requestedMedical, rescue_units: requestedRescue });
-        return;
-      }
-    }
-    const packet = run.messages.find(message => message.id === requested);
-    if (packet || latest >= total) {
-      loadedLink.current = key;
-      setLinkError(packet ? '' : 'This message was not found in the run.');
-      if (packet && packet.tick > tick) go(packet.tick);
-      return;
-    }
-    const controller = new AbortController();
-    api<Run>(`run?${setupQuery(run)}`, controller.signal).then(recording => {
-      if (controller.signal.aborted) return;
-      loadedLink.current = key;
-      const match = recording.messages.find(item => item.id === requested);
-      setLinkError(match ? '' : 'This message was not found in the run.');
-      if (match) viewRecording(recording, match.tick);
-    }).catch(() => {
-      if (controller.signal.aborted) return;
-      loadedLink.current = key;
-      setLinkError('Could not load this recorded message.');
-    });
-    return () => controller.abort();
-  }, [requested, requestedScenario, requestedSeed, requestedOrigin, requestedMedical, requestedRescue, retiredScenario, catalog, run, loading, latest, total, tick, go, configure, viewRecording]);
-  if (!catalog || !run) return null;
-  const roles = Object.fromEntries(catalog.roles.map(role => [role.id, role])) as Record<Role, Catalog['roles'][number]>;
-  const senderCode = (packet: Message) => unitCode(roles[packet.sender], packet.sender_unit ?? packet.sender);
-  const receiverCode = (packet: Message) => unitCode(roles[packet.receiver], packet.receiver_unit ?? packet.receiver);
-  const packets = run.messages.filter(message => allTicks || message.tick <= tick);
-  const filtered = packets.filter(packet => (agent === 'all' || packet.sender === agent || packet.receiver === agent) && (type === 'all' || packet.type === type)
-    && `${packet.id} ${packet.summary} ${packet.payload.topic} ${roles[packet.sender].name} ${roles[packet.receiver].name}`.toLowerCase().includes(query.trim().toLowerCase())).reverse();
-  const selected = filtered.find(packet => packet.id === (selectedId ?? (retiredScenario ? undefined : requested))) ?? filtered[0];
-  const thread = selected ? packets.filter(packet => packet.correlation_id === selected.correlation_id) : [];
-  const packetJSON = selected && { id: selected.id, tick: selected.tick, sender: senderCode(selected), receiver: receiverCode(selected), performative: selected.type, correlation_id: selected.correlation_id,
-    payload: Object.fromEntries(Object.entries(selected.payload).filter(([, value]) => value !== null)) };
-  const types = Object.keys(catalog.protocol) as Performative[];
+  const { setup, packetId, error } = resolveRecording(params, { scenario, seed, origin, ...staffing });
+  const query = setupQuery(setup);
 
   return <>
     <h1 className="sr-only">Message Flow</h1>
-    {(linkError || (retiredScenario && requested)) && <p className="mission-error" role="alert">{retiredScenario ? 'This message belongs to a district that is no longer available.' : linkError}</p>}
-    <div className="message-layout">
-      <section className="glass network-panel">
-        <SectionTitle icon={Network} action={<div className="network-ticks"><button className="icon-button" aria-label="Previous tick" disabled={!tick} onClick={() => go(tick - 1)}><ChevronLeft size={17}/></button><span className="map-chip">{allTicks ? 'All recorded ticks' : `Tick ${tickLabel(tick)}`}</span><button className="icon-button" aria-label="Next tick" disabled={stepping || tick === total} onClick={step}><ChevronRight size={17}/></button></div>}>Communication network</SectionTitle>
-        <MessageNetwork catalog={catalog} packets={packets} selected={selected} filter={agent} onFilter={role => setAgent(old => old === role ? 'all' : role)}/>
-        <div className="network-legend"><span><i/>Observed exchange</span><span><i className="dashed"/>Supported exchange</span><span>Select a node to filter</span></div>
-      </section>
-      <section className="glass packet-panel">
-        <SectionTitle icon={Braces} action={selected && <MessageBadge type={selected.type}/>}>Packet inspector</SectionTitle>
-        {!selected ? <Empty>Select a message to inspect its payload.</Empty> : <>
-          <div className="packet-heading"><strong>{selected.summary}</strong><small>{catalog.protocol[selected.type]}</small><div className="packet-route"><RoleIcon profile={roles[selected.sender]} size={25}/>{senderCode(selected)}<ArrowRight size={14}/><RoleIcon profile={roles[selected.receiver]} size={25}/>{receiverCode(selected)}</div></div>
-          <pre className="code-panel packet-code">{JSON.stringify(packetJSON, null, 2)}</pre>
-          <div className="thread"><div><GitBranch size={14}/> Conversation <span className="mono muted">{selected.correlation_id}</span></div><div>{thread.map(packet => <button key={packet.id} className={`map-chip ${packet.id === selected.id ? 'current-packet' : ''}`} onClick={() => { setType('all'); setAgent('all'); setQuery(''); setSelectedId(packet.id); }}>{packet.id} <ArrowUpRight size={11}/></button>)}</div></div>
-        </>}
-      </section>
-      <section className="glass transcripts">
-        <SectionTitle icon={Radio} action={<span className="count-pill">{filtered.length}</span>}>Message log</SectionTitle>
-        <div className="filters"><label className="search-field"><Search size={15} aria-hidden="true"/><input name="message-search" type="search" aria-label="Search messages" placeholder="Search messages…" value={query} onChange={event => setQuery(event.target.value)}/></label>
-          <label className="select-field"><span className="sr-only">Message type</span><select value={type} onChange={event => setType(event.target.value)}><option value="all">All message types</option>{types.map(value => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}</select><ChevronDown size={14}/></label>
-          <label className="select-field"><span className="sr-only">Filter by agent</span><select value={agent} onChange={event => setAgent(event.target.value)}><option value="all">All agents</option>{catalog.roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select><ChevronDown size={14}/></label>
-          <label className="checkbox"><input type="checkbox" checked={allTicks} onChange={event => setAllTicks(event.target.checked)}/> All recorded ticks</label>
-        </div>
-        <div className="packet-rows"><div className="packet-headers"><span>Tick</span><span>Type</span><span>Route</span><span>Message</span></div>
-          {filtered.length ? filtered.map(packet => <button key={packet.id} className={`packet-row ${selected?.id === packet.id ? 'selected' : ''}`} onClick={() => setSelectedId(packet.id)} aria-pressed={selected?.id === packet.id}><span className="mono muted">T{tickLabel(packet.tick)}</span><MessageBadge type={packet.type}/><span className="packet-row-route">{senderCode(packet)}<ArrowRight size={12}/>{receiverCode(packet)}</span><strong>{packet.summary}</strong><ArrowUpRight size={13}/></button>) : <Empty>There are no packets matching these filters.</Empty>}
-        </div>
-      </section>
-      <section className="glass protocol-panel"><SectionTitle icon={Braces}>Message types</SectionTitle><div className="protocol-list">{types.map(value => <button className={value === type ? 'selected' : ''} key={value} onClick={() => setType(old => old === value ? 'all' : value)}><MessageBadge type={value}/><span>{catalog.protocol[value]}</span></button>)}</div></section>
-    </div>
+    {error ? <div className="error glass" role="alert"><CircleAlert size={18} aria-hidden="true"/><p>{error}</p>
+      <Link href="/messages" className="button">Open current recording</Link></div> : <RecordedMessages key={query} query={query} packetId={packetId}/>}
   </>;
+}
+
+function RecordedMessages({ query, packetId }: { query: string; packetId?: string }) {
+  const [recording, setRecording] = useState<Recording>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<Recording>(`run?${query}`, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setRecording(value); })
+      .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load the recording.'); });
+    return () => controller.abort();
+  }, [query, attempt]);
+
+  if (error) return <div className="error glass" role="alert"><CircleAlert size={18} aria-hidden="true"/>
+    <div><strong>Could not load the message recording</strong><p>{error}</p></div>
+    <button type="button" className="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}>Retry</button>
+    {packetId && <Link href="/messages" className="button">Open current recording</Link>}
+  </div>;
+  if (!recording) return <div className="loading glass" role="status"><Logo/><strong>Loading message recording…</strong></div>;
+  return <MessageReplay key={packetId} run={recording} packetId={packetId}/>;
+}
+
+function MessageReplay({ run, packetId }: { run: Recording; packetId?: string }) {
+  const actors = unitProfiles(run.profiles, run.frames[0]);
+  const actorById = new Map(actors.map(actor => [actor.id, actor]));
+  const entries = run.messages.map(message => ({
+    message, copy: eventFromPacket(message, run.frames[message.tick]),
+    from: actorById.get(senderOf(message))!, to: actorById.get(receiverOf(message))!,
+  }));
+  const groupsWithMessages = new Set(run.messages.map(groupOf));
+  const groups = run.frames.at(-1)?.groups.filter(group => groupsWithMessages.has(group.id)) ?? [];
+  const linked = entries.find(({ message }) => message.id === packetId);
+  const firstArrival = run.messages.find(packet => packet.payload.topic === 'admission_confirmed');
+  const [scope, setScope] = useState(linked ? groupOf(linked.message) ?? 'all' : groupOf(firstArrival) ??
+    groups.find(group => group.status === 'in_transit')?.id ?? groups.find(group => group.status === 'extracted')?.id ?? groups[0]?.id ?? 'all');
+  const [selectedId, setSelectedId] = useState(linked?.message.id);
+  const [phase, setPhase] = useState<TransferPhase>('ready');
+  const [playing, setPlaying] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const sequence = entries.filter(({ message }) => scope === 'all' || groupOf(message) === scope);
+  const index = Math.max(0, sequence.findIndex(({ message }) => message.id === selectedId));
+  const current = sequence[index];
+  const nextId = sequence[index + 1]?.message.id;
+  const hasNext = nextId !== undefined;
+  const group = groups.find(item => item.id === scope);
+  const result = group && sequence.find(({ message }) => message.payload.topic === 'admission_confirmed')?.copy.title;
+  const status = !group ? '' : result ?? {
+    evacuated: 'Reached shelter', in_transit: 'In transport at the end of the run',
+    extracted: 'Waiting for pickup at the end of the run', trapped: 'Awaiting rescue at the end of the run',
+  }[group.status];
+
+  useEffect(() => {
+    if (!playing || phase !== 'received') return;
+    const timer = window.setTimeout(() => {
+      if (nextId) {
+        setSelectedId(nextId);
+        setPhase('sending');
+      } else {
+        setPlaying(false);
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [playing, phase, nextId]);
+
+  function select(entry: SequenceEntry) {
+    if (scope !== 'all' && groupOf(entry.message) !== scope) setScope(groupOf(entry.message) ?? 'all');
+    setSelectedId(entry.message.id);
+    setPhase('sending');
+    setPlaying(false);
+    setPaused(false);
+  }
+
+  function changeScope(value: string) {
+    setScope(value);
+    setSelectedId(undefined);
+    setPhase('ready');
+    setPlaying(false);
+    setPaused(false);
+  }
+
+  function togglePlay() {
+    if (!current) return;
+    if (playing) {
+      setPaused(phase === 'sending');
+      setPlaying(false);
+    } else {
+      if (phase === 'received' && !hasNext) {
+        setSelectedId(undefined);
+        setPhase('sending');
+      } else if (phase === 'ready') {
+        setPhase('sending');
+      }
+      setPaused(false);
+      setPlaying(true);
+    }
+  }
+
+  return <div className="message-flow">
+    {packetId && !linked && <div className="error glass" role="alert"><CircleAlert size={16} aria-hidden="true"/>
+      <p>That message was not found in this recording.</p><Link href="/messages" className="button">Open current recording</Link>
+    </div>}
+    <div className="flow-layout">
+      <section className="glass flow-console" aria-label="Message replay">
+        <header className="flow-heading">
+          <div><h2><GitBranch size={19} aria-hidden="true"/> Message replay</h2>
+            <p>Johar Town · Seed {run.seed} · {run.rescue_units ?? 1} Rescue · {run.medical_units ?? 1} Medical
+              {run.origin && <> · Fire at {coordinate(run.origin)}</>}</p></div>
+          <div>
+            {linked && <Link className="flow-return" href="/messages">Use current run settings</Link>}
+            <div className="flow-scope"><label htmlFor="flow-scope">Follow</label><select id="flow-scope" value={scope} onChange={event => changeScope(event.target.value)}>
+              {groups.map(item => <option key={item.id} value={item.id}>Group {item.id} · {item.size} people</option>)}
+              <option value="all">All messages</option>
+            </select></div>
+          </div>
+        </header>
+        {group && <div className="flow-context" data-admitted={!!result}><span className="flow-context-dot" aria-hidden="true"/><span>{status}</span></div>}
+        <div className="message-playback" role="group" aria-label="Message playback">
+          <button className="button primary" type="button" disabled={!current} onClick={togglePlay}>
+            {playing ? <Pause size={14} aria-hidden="true"/> : <Play size={14} aria-hidden="true"/>}
+            {playing ? 'Pause' : phase === 'received' && !hasNext ? 'Replay' : 'Play'}
+          </button>
+          <button type="button" className="icon-button" aria-label="Previous message" title="Previous message" disabled={index === 0}
+            onClick={() => select(sequence[index - 1])}><ChevronLeft size={20} aria-hidden="true"/></button>
+          <button type="button" className="icon-button" aria-label="Next message" title="Next message" disabled={!hasNext}
+            onClick={() => select(sequence[index + 1])}><ChevronRight size={20} aria-hidden="true"/></button>
+          {!!sequence.length && <input type="range" aria-label="Message position" aria-valuetext={`Message ${index + 1} of ${sequence.length}`}
+            min={0} max={sequence.length - 1} value={index} disabled={sequence.length === 1} onChange={event => select(sequence[event.target.valueAsNumber])}/>}
+          <output aria-label="Playback position">{current ? <><b>{index + 1}</b> / {sequence.length} <span>· Tick {tickLabel(current.message.tick)}</span></> : '0 messages'}</output>
+        </div>
+        {current ? <MessageSequence entries={sequence} index={index} phase={phase} paused={paused}
+          onSelect={position => select(sequence[position])} onArrival={() => setPhase('received')}/> :
+          <Empty>No messages were sent in this recording. Try a different seed or fire origin.</Empty>}
+      </section>
+      <aside className="flow-side" aria-label="Message details and log">
+        {current && <PacketDetails entry={current} entries={entries} onSelect={select}/>}
+        <PacketLog entries={entries} actors={actors} selectedId={current?.message.id} onSelect={select}/>
+      </aside>
+    </div>
+  </div>;
+}
+
+function PacketDetails({ entry, entries, onSelect }: { entry: SequenceEntry; entries: SequenceEntry[]; onSelect: (entry: SequenceEntry) => void }) {
+  const { message, from, to, copy } = entry;
+  const thread = entries.filter(({ message: packet }) => packet.correlation_id === message.correlation_id);
+  const packetJSON = { id: message.id, tick: message.tick, sender: from.code, receiver: to.code, performative: message.type,
+    correlation_id: message.correlation_id, payload: Object.fromEntries(Object.entries(message.payload).filter(([, value]) => value !== null)) };
+  return <section className="glass flow-detail" aria-label="Selected message">
+    <SectionTitle icon={Braces} action={<span className="flow-packet-id">{message.id}</span>}>Selected message</SectionTitle>
+    <div className="flow-detail-body">
+      <MessageBadge type={message.type}/>
+      <h3>{copy.title}</h3>
+      <div className="flow-detail-route">
+        <span><RoleIcon profile={from} size={24}/><span><strong>{from.short}</strong><small>{from.code}</small></span></span>
+        <ArrowRight size={15} aria-label="to"/>
+        <span><RoleIcon profile={to} size={24}/><span><strong>{to.short}</strong><small>{to.code}</small></span></span>
+      </div>
+      {copy.detail && <p>{copy.detail}</p>}
+      {thread.length > 1 && <div className="flow-thread" role="group" aria-label="Conversation messages">
+        <span>Conversation</span>
+        {thread.map(item => <button className="map-chip" type="button" key={item.message.id} aria-pressed={item.message.id === message.id}
+          onClick={() => onSelect(item)} title={item.copy.title}>{item.message.id}</button>)}
+      </div>}
+    </div>
+    <details className="flow-raw">
+      <summary>Packet JSON <ChevronDown size={15} aria-hidden="true"/></summary>
+      <pre className="code-panel">{JSON.stringify(packetJSON, null, 2)}</pre>
+    </details>
+  </section>;
+}
+
+function PacketLog({ entries, actors, selectedId, onSelect }: {
+  entries: SequenceEntry[]; actors: UnitProfile[]; selectedId?: string; onSelect: (entry: SequenceEntry) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [type, setType] = useState<Performative | 'all'>('all');
+  const [agent, setAgent] = useState<UnitId | 'all'>('all');
+  const terms = query.trim().toLowerCase();
+  const types = [...new Set(entries.map(({ message }) => message.type))].sort();
+  const filtered = entries.filter(({ message, from, to, copy }) =>
+    (type === 'all' || message.type === type) && (agent === 'all' || from.id === agent || to.id === agent) &&
+    (!terms || `${message.id} ${copy.title} ${message.summary} ${message.payload.topic} ${groupOf(message) ?? ''} ${from.code} ${to.code} ${from.name} ${to.name}`.toLowerCase().includes(terms)));
+
+  return <section className="glass flow-log" aria-label="Full message log">
+    <SectionTitle icon={Radio} action={<span className="count-pill" aria-label={`${filtered.length} messages`}>{filtered.length}</span>}>Full message log</SectionTitle>
+    <div className="flow-filters">
+      <label className="search-field"><Search size={15} aria-hidden="true"/><input type="search" placeholder="Search messages…" aria-label="Search messages"
+        value={query} onChange={event => setQuery(event.target.value)}/></label>
+      <label className="select-field"><span className="sr-only">Message type</span><select value={type} onChange={event => setType(event.target.value as typeof type)}>
+        <option value="all">All message types</option>{types.map(value => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}</select></label>
+      <label className="select-field"><span className="sr-only">Filter by agent</span><select value={agent} onChange={event => setAgent(event.target.value as typeof agent)}>
+        <option value="all">All agents</option>{actors.map(actor => <option key={actor.id} value={actor.id}>{actor.short}</option>)}</select></label>
+    </div>
+    <div className="flow-log-list">
+      {filtered.length ? filtered.map(entry => <button type="button" key={entry.message.id} aria-pressed={selectedId === entry.message.id} onClick={() => onSelect(entry)}>
+        <span className="flow-log-route"><b>{entry.from.short} <ArrowRight size={12} aria-label="to"/> {entry.to.short}</b>
+          <small>Tick {tickLabel(entry.message.tick)}</small></span><strong>{entry.copy.title}</strong>
+      </button>) : <Empty>{entries.length ? 'No messages match these filters.' : 'This recording has no messages.'}</Empty>}
+    </div>
+  </section>;
 }

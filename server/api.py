@@ -11,9 +11,9 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from .agent_directory import agent_reference
+from .agents import POLICIES
 from .catalog import PROFILES, PROTOCOL, RELATIONSHIPS, TRIAGE
 from .districts import HEIGHT, NETWORKS, SCENARIO_ID, SCENARIOS, WIDTH, Pos
-from .policies import POLICIES
 from .world import ACTIVE, MAX_CREWS, TICKS, World
 
 Scenario = Literal['johar-town']

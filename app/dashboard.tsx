@@ -20,7 +20,7 @@ const pages = [
   { href: '/evaluation', label: 'Evaluation', icon: BarChart3 },
 ] as const;
 
-function RunSettings() {
+function RunSettings({ forRecording }: { forRecording: boolean }) {
   const { seed, origin, staffing, catalog, configure, loading } = useSimulation();
   const modal = useRef<HTMLDialogElement>(null);
   const [draftSeed, setDraftSeed] = useState(seed);
@@ -33,7 +33,7 @@ function RunSettings() {
   }
 
   return <>
-    <button className="button top-scenario" disabled={!catalog || loading} onClick={() => { setDraftSeed(seed); setDraftStaffing(staffing); modal.current?.showModal(); }}>
+    <button className="button top-scenario" disabled={!forRecording && (!catalog || loading)} onClick={() => { setDraftSeed(seed); setDraftStaffing(staffing); modal.current?.showModal(); }}>
       <Settings2 size={15} aria-hidden="true"/><span>Run settings</span><ChevronDown size={14} aria-hidden="true"/>
     </button>
     <dialog className="glass config-modal" ref={modal} aria-labelledby="scenario-heading">
@@ -57,6 +57,7 @@ function RunSettings() {
 export function Dashboard() {
   const path = usePathname();
   const directory = path === '/agents';
+  const messageFlow = path === '/messages';
   const { catalog, frame, run, error, loading, configure, seed } = useSimulation();
 
   return <div className="workspace">
@@ -65,15 +66,15 @@ export function Dashboard() {
       <div className="topbar-inner">
         <Link href="/" className="brand"><Logo/><strong>Sentinel<span>AI</span></strong></Link>
         <nav aria-label="Main navigation">{pages.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={`nav-link ${path === href ? 'current' : ''}`} aria-current={path === href ? 'page' : undefined}><Icon size={16} strokeWidth={1.7} aria-hidden="true"/>{label}</Link>)}</nav>
-        <div className="top-actions">{!directory && <RunSettings/>}<ThemeControl/></div>
+        <div className="top-actions">{!directory && <RunSettings forRecording={messageFlow}/>}<ThemeControl/></div>
       </div>
     </header>
       <main className="main-content" id="main-content" tabIndex={-1}>
-        {directory ? <Agents/> : <>
+        {directory ? <Agents/> : messageFlow ? <Messages/> : <>
         {error && <div className="error glass" role="alert"><Activity size={18}/><div><strong>Could not load the simulation</strong><p>{error}</p></div><button className="button" onClick={() => configure(seed)}>Retry</button></div>}
         {!error && (!catalog || !frame || !run) && <div className="loading glass" role="status"><Logo/><strong>Loading the simulation…</strong></div>}
         {catalog && frame && run && !error && <div className={loading ? 'view-busy' : ''} aria-busy={loading}>
-          {path === '/messages' ? <Messages/> : path === '/evaluation' ? <EvaluationView/> : <Operations/>}
+          {path === '/evaluation' ? <EvaluationView/> : <Operations/>}
         </div>}
         </>}
       </main>

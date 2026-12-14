@@ -25,6 +25,7 @@ Open [http://localhost:3000](http://localhost:3000). The launcher starts Next.js
 2. Select a milestone or event popup to open its **Outcome trace**. Click any step to jump to the relevant tick and inspect its rule, action, and result. Select an agent and switch to **Agent view** to inspect its route and reports.
 3. Open **Agent Lab** to browse profiles, example packets, role prompts, and Python policies without starting a run.
 4. Open **Run settings** to set a seed, one to three Rescue crews, and one to three Medical units. In **Evaluation**, select a seed and use **Play comparison** to replay the full and baseline runs together.
+5. Open **Message Flow** to replay a civilian group's messages from the current run settings. Use **Play** or **Next message** to follow each transfer, or select **All messages** to see the full recording. Message replay has its own position and controls.
 
 The Johar Town map is bundled and needs no map API key or external tile requests. It uses 3D rendering when WebGL is available and switches to the same street geometry in 2D otherwise.
 

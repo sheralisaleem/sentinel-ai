@@ -1,14 +1,17 @@
 import unittest
 from math import dist
+from pathlib import Path
 from random import Random
 from textwrap import dedent
 
 from fastapi.testclient import TestClient
 
+from server.agents.medical import medical
+from server.agents.scout import scout
+from server.agents.shelter import shelter
 from server.api import app, live_runs, simulate
 from server.catalog import PROFILES, RELATIONSHIPS
 from server.districts import NETWORKS, SCENARIO_ID, SPREAD_LINKS, artwork, point
-from server.policies import medical, scout, shelter
 from server.world import ACTIVE, BASELINE_ROLES, Message, World
 
 
@@ -315,8 +318,13 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(entry['baseline'], entry['id'] in BASELINE_ROLES)
             self.assertEqual(entry['schedule_order'], ACTIVE.index(entry['id']) + 1)
             source = entry['implementation']
+            self.assertEqual(source['path'], f"server/agents/{entry['id']}.py")
             self.assertIn(f"def {entry['id']}(world: World", source['source'])
             self.assertGreater(source['first_line'], 0)
+            policy_path = Path(__file__).resolve().parents[2] / source['path']
+            module = policy_path.read_text(encoding='utf-8').splitlines()
+            offset = source['first_line'] - 1
+            self.assertEqual(source['source'].splitlines(), module[offset:offset + len(source['source'].splitlines())])
             self.assertGreaterEqual(len(entry['decision_flow']), 3)
             self.assertEqual([action['name'] for action in entry['actions']], entry['tools'])
             for action in entry['actions']:

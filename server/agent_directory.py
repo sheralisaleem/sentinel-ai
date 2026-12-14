@@ -1,9 +1,10 @@
 from functools import lru_cache
-from inspect import getsourcelines
+from inspect import getfile, getsourcelines
+from pathlib import Path
 from textwrap import dedent
 
+from .agents import POLICIES
 from .catalog import PROFILES, PROTOCOL, RELATIONSHIPS, Performative, Role
-from .policies import POLICIES
 from .world import ACTIVE, BASELINE_ROLES, Message, Payload
 
 
@@ -191,9 +192,11 @@ MESSAGE_EXAMPLES = (
 @lru_cache(maxsize=1)
 def agent_reference():
     entries = []
+    project_root = Path(__file__).resolve().parents[1]
     for profile in PROFILES:
         policy = POLICIES[profile.id]
         lines, first_line = getsourcelines(policy)
+        path = Path(getfile(policy)).resolve().relative_to(project_root).as_posix()
         entries.append({
             **profile.model_dump(),
             'mobility': MOBILITY[profile.id],
@@ -202,7 +205,7 @@ def agent_reference():
             'schedule_order': ACTIVE.index(profile.id) + 1,
             'decision_flow': [{'title': title, 'description': description} for title, description in DECISION_FLOW[profile.id]],
             'actions': [action_reference(name, ACTION_REFERENCES[profile.id][name], lines, first_line) for name in profile.tools],
-            'implementation': {'path': 'server/policies.py', 'function': policy.__name__,
+            'implementation': {'path': path, 'function': policy.__name__,
                                'first_line': first_line, 'source': ''.join(lines).rstrip()},
         })
     return {
