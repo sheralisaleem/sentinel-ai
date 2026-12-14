@@ -2,16 +2,17 @@
 
 import { Crosshair, Flame, HeartPulse, Hexagon, HousePlus, Radar, ShieldCheck, Truck, type LucideIcon } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { Performative, Profile, Role } from './model';
-import { msgColors } from './model';
+import type { Performative, Role, UnitId } from './model';
+import { msgColors, unitRole } from './model';
 
 export const roleIcons: Record<Role, LucideIcon> = {
   command: ShieldCheck, scout: Radar, medical: HeartPulse, fire: Flame, logistics: Truck, shelter: HousePlus, rescue: Crosshair,
 };
 
-export function RoleIcon({ profile, size = 36 }: { profile: Profile; size?: number }) {
-  const Icon = roleIcons[profile.id];
-  return <span className="role-icon" style={{ '--role-color': `var(--role-${profile.id})`, width: size, height: size } as CSSProperties}><Icon size={Math.round(size * .48)} strokeWidth={1.8} aria-hidden="true"/></span>;
+export function RoleIcon({ profile, size = 36 }: { profile: { id: UnitId }; size?: number }) {
+  const role = unitRole(profile.id);
+  const Icon = roleIcons[role];
+  return <span className="role-icon" style={{ '--role-color': `var(--role-${role})`, width: size, height: size } as CSSProperties}><Icon size={Math.round(size * .48)} strokeWidth={1.8} aria-hidden="true"/></span>;
 }
 
 export function Logo() {

@@ -1,16 +1,21 @@
 from collections import deque
 from dataclasses import dataclass, field
 from random import Random
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field
 
 from .catalog import PROFILES, Performative, Role
-from .districts import NETWORKS, SCENARIOS, Pos, nearby
+from .districts import AIR_LINKS, NETWORKS, SCENARIOS, SPREAD_LINKS, Pos, distance, incident_deployment, nearest_road, point
 
 TICKS = 48
 ACTIVE = ('scout', 'command', 'fire', 'logistics', 'rescue', 'medical', 'shelter')
 BASELINE_ROLES = frozenset(('command', 'scout', 'medical'))
+MAX_CREWS = 3
+
+
+def unit_role(unit: str) -> Role:
+    return cast(Role, unit.split('-', 1)[0])
 
 
 class Payload(BaseModel):
@@ -30,6 +35,8 @@ class Message(BaseModel):
     tick: int
     sender: Role
     receiver: Role
+    sender_unit: str | None = None
+    receiver_unit: str | None = None
     type: Performative
     summary: str
     correlation_id: str
@@ -38,6 +45,7 @@ class Message(BaseModel):
 
 class Trace(BaseModel):
     agent: Role
+    unit: str | None = None
     tick: int
     observations: list[str]
     rule: str
@@ -51,6 +59,8 @@ class Agent:
     pos: Pos
     status: str = 'Ready'
     target: Pos | None = None
+    route: tuple[Pos, ...] = ()
+    group_id: str | None = None
 
 
 @dataclass
@@ -61,6 +71,21 @@ class Group:
     severity: int
     status: Literal['trapped', 'extracted', 'in_transit', 'evacuated'] = 'trapped'
     seen: bool = False
+
+
+@dataclass
+class Call:
+    id: str
+    kind: Literal['fire', 'civilians', 'closure']
+    pos: Pos
+    received_tick: int
+    group_id: str | None = None
+    severity: int = 0
+    status: Literal['queued', 'investigating', 'confirmed', 'clear'] = 'queued'
+
+    @property
+    def priority(self):
+        return {'fire': 3, 'civilians': self.severity + 1, 'closure': 1}[self.kind]
 
 
 @dataclass
@@ -75,44 +100,55 @@ class Site:
         return self.capacity - self.occupancy - sum(self.reserved.values())
 
 
-def distance(a: Pos, b: Pos):
-    return abs(a[0] - b[0]) + abs(a[1] - b[1])
-
-
 def cell(pos: Pos):
     return f'{chr(65 + pos[1])}{pos[0] + 1:02}'
 
 
 class World:
-    def __init__(self, scenario: str, seed: int, baseline: bool):
+    def __init__(self, scenario: str, seed: int, baseline: bool, origin: Pos | None = None, medical_units: int = 1, rescue_units: int = 1):
         self.scenario = scenario
         self.seed = seed
         self.baseline = baseline
+        self.origin = origin
+        self.medical_units = medical_units
+        self.rescue_units = rescue_units
         self.tick = 0
         self.rng = Random(seed)
         settings = SCENARIOS[scenario]
         self.roads, _ = NETWORKS[scenario]
+        self._paths: dict[tuple, dict[Pos, Pos | None]] = {}
         self.spread = settings.spread
-        self.fire = {pos: 0.67 + self.rng.random() * 0.15 for pos in settings.ignition}
+        ignition = (origin,) if origin is not None else settings.ignition
+        self.fire = {pos: 0.67 + self.rng.random() * 0.15 for pos in ignition}
         self.ever_burned = set(self.fire)
-        self.groups = {group.id: group for group in [
-            Group('C-01', (7, 2), 5, 3), Group('C-02', (4, 5), 4, 2), Group('C-03', (8, 5), 3, 1),
-            Group('C-04', (3, 3), 4, 2), Group('C-05', (6, 1), 5, 3), Group('C-06', (9, 4), 3, 1),
-        ]}
+        self.fire_sources: dict[Pos, Pos] = {}
+        self.groups = {f'C-{index:02}': Group(f'C-{index:02}', pos, size, severity)
+                       for index, (pos, (size, severity)) in enumerate(zip(settings.groups, ((5, 3), (4, 2), (3, 1), (4, 2), (5, 3), (3, 1)), strict=True), 1)}
+        deployment = settings.starting_agents if origin is None else incident_deployment(scenario, origin)
         self.agents = {role: Agent(pos) for role, pos in zip(
             ('command', 'scout', 'medical', 'fire', 'logistics', 'shelter', 'rescue'),
-            ((1, 6), (3, 2), (3, 6), (4, 3), (3, 5), (1, 1), (6, 6)), strict=True)
+            deployment, strict=True)
             if not baseline or role in BASELINE_ROLES}
-        self.sites = {settings.shelters[0]: Site((1, 1), 10), settings.shelters[1]: Site((10, 6), 18)}
+        self.sites = {name: Site(pos, capacity) for name, pos, capacity in settings.shelters}
+        self.units = {role: (role,) for role in self.agents}
+        if not baseline:
+            reserved = {*(agent.pos for agent in self.agents.values()), *settings.groups, *self.fire}
+            staging = [settings.shelters[1][1], settings.shelters[-1][1]]
+            for role, count in (('medical', medical_units), ('rescue', rescue_units)):
+                self.units[role] = (role, *(f'{role}-{number}' for number in range(2, count + 1)))
+                for unit, anchor in zip(self.units[role][1:], staging):
+                    pos = nearest_road(*point(anchor), excluded=reserved)
+                    self.agents[unit] = Agent(pos)
+                    reserved.add(pos)
         self.fire_reports: list[Pos] = []
         self.reported_fire: set[Pos] = set()
+        self.observed_fire: set[Pos] = set()
         self.assigned_fire: set[Pos] = set()
         self.dispatched: set[str] = set()
         self.water = 3
         self.stock = 18
-        self.patrol = 0
-        self.medical_group: str | None = None
-        self.rescue_group: str | None = None
+        self.calls = {f'fire:{cell(pos)}': Call(f'fire:{cell(pos)}', 'fire', pos, 0) for pos in ignition}
+        self.active_call: str | None = None
         self.logistics_job: Message | None = None
         self.refill: Message | None = None
         self.queries: set[str] = set()
@@ -122,6 +158,17 @@ class World:
         self.traces: list[Trace] = []
         self.frames = [self.snapshot()]
 
+    def receive_calls(self):
+        # Dispatch gets simulated location reports, which the Scout verifies from the air.
+        for index, group in enumerate(self.groups.values()):
+            if self.tick == 2 + index and not group.seen and group.id not in self.calls:
+                self.calls[group.id] = Call(group.id, 'civilians', group.pos, self.tick, group.id, group.severity)
+        for pos in sorted(self.fire):
+            id = f'closure:{cell(pos)}'
+            if (self.blocked(pos) and id not in self.calls and pos not in self.reported_fire
+                    and f'fire:{cell(pos)}' not in self.calls):
+                self.calls[id] = Call(id, 'closure', pos, self.tick)
+
     def blocked(self, pos: Pos):
         return self.fire.get(pos, 0) >= 0.68
 
@@ -129,72 +176,141 @@ class World:
         return self.roads[pos]
 
     def path(self, start: Pos, target: Pos, airborne=False):
-        paths = {start: [start]}
-        queue = deque([start])
-        while queue:
-            current = queue.popleft()
-            if current == target:
-                return paths[current]
-            for neighbor in nearby(current) if airborne else self.neighbors(current):
-                if neighbor not in paths and (airborne or not self.blocked(neighbor)):
-                    paths[neighbor] = [*paths[current], neighbor]
-                    queue.append(neighbor)
-        return []
+        blocked = frozenset() if airborne else frozenset(pos for pos in self.fire if self.blocked(pos))
+        key = (start, airborne, blocked)
+        parents = self._paths.get(key)
+        if parents is None:
+            roads = AIR_LINKS if airborne else self.roads
+            parents = {start: None}
+            queue = deque([start])
+            while queue:
+                current = queue.popleft()
+                for neighbor in roads[current]:
+                    if neighbor not in parents and neighbor not in blocked:
+                        parents[neighbor] = current
+                        queue.append(neighbor)
+            self._paths[key] = parents
+        if target not in parents:
+            return []
+        route = [target]
+        while (parent := parents[route[-1]]) is not None:
+            route.append(parent)
+        route.reverse()
+        return route
 
-    def move(self, role: Role, target: Pos, airborne=False):
+    def move(self, role: str, target: Pos, airborne=False, steps=1):
         agent = self.agents[role]
         agent.target = target
         route = self.path(agent.pos, target, airborne)
         if len(route) > 1:
-            agent.pos = route[1]
+            end = min(steps, len(route) - 1)
+            agent.pos = route[end]
+            agent.route = tuple(route[end:])
             return f'Moved to {cell(agent.pos)} toward {cell(target)}.'
         if route:
             return f'At {cell(target)}.'
         return f'Road closures prevent access to {cell(target)}.'
 
-    def send(self, sender: Role, receiver: Role, type: Performative, summary: str,
+    def send(self, sender: str, receiver: str, type: Performative, summary: str,
              topic: str, reply: Message | None = None, **details: Any):
         id = f'MSG-{len(self.messages) + 1:04}'
-        message = Message(id=id, tick=self.tick, sender=sender, receiver=receiver, type=type, summary=summary,
+        author = unit_role(sender)
+        recipient = unit_role(receiver)
+        message = Message(id=id, tick=self.tick, sender=author, receiver=recipient, type=type, summary=summary,
+                          sender_unit=sender if sender != author else None, receiver_unit=receiver if receiver != recipient else None,
                           correlation_id=reply.correlation_id if reply else id,
                           payload=Payload(topic=topic, **details))
         self.messages.append(message)
         return message
 
-    def inbox(self, role: Role, topic: str):
-        return [message for message in self.messages if message.receiver == role and message.payload.topic == topic]
+    def inbox(self, unit: str, topic: str, *, shared=False):
+        recipient = unit_role(unit) if shared else unit
+        return [message for message in self.messages if (message.receiver_unit or message.receiver) == recipient and message.payload.topic == topic]
 
-    def trace(self, role: Role, status: str, observations: list[str], rule: str, action: str, outcome: str, evidence=()):
+    def claimed_groups(self, unit: str):
+        return {self.agents[peer].group_id for peer in self.units[unit_role(unit)] if peer != unit}
+
+    def pickup_distance(self, unit: str, target: Pos):
+        route = self.path(self.agents[unit].pos, target)
+        return len(route) if route else float('inf')
+
+    def can_claim(self, unit: str, group: Group):
+        pool = self.units[unit_role(unit)]
+        own = self.pickup_distance(unit, group.pos)
+        return all(
+            (own, pool.index(unit)) <= (self.pickup_distance(peer, group.pos), index)
+            for index, peer in enumerate(pool)
+            if peer != unit and self.agents[peer].group_id is None
+        )
+
+    def trace(self, role: str, status: str, observations: list[str], rule: str, action: str, outcome: str, evidence=()):
         self.agents[role].status = status
-        self.traces.append(Trace(agent=role, tick=self.tick, observations=observations, rule=rule,
+        author = unit_role(role)
+        self.traces.append(Trace(agent=author, unit=role if role != author else None, tick=self.tick, observations=observations, rule=rule,
                                  action=action, outcome=outcome, evidence=list(evidence)))
 
     def advance_hazard(self):
         self.tick += 1
+        self._paths.clear()
+        for agent in self.agents.values():
+            agent.route = ()
+        if self.origin is not None:
+            self.advance_selected_fire()
+            return
+
         ignition = {}
         for pos, intensity in sorted(self.fire.items()):
             if self.tick % 4 == 0:
                 self.fire[pos] = min(1.0, intensity + 0.035)
             if intensity >= 0.55:
-                for neighbor in nearby(pos):
-                    if self.scenario == 'harbor' and (pos[0] < 7) != (neighbor[0] < 7):
-                        continue
+                for neighbor in SPREAD_LINKS[pos]:
                     if neighbor not in self.fire and self.rng.random() < self.spread * intensity:
                         ignition[neighbor] = 0.34
+                        self.fire_sources[neighbor] = pos
         self.fire.update(ignition)
         self.ever_burned.update(ignition)
+
+    def advance_selected_fire(self):
+        if self.tick % 4 == 0:
+            for pos, intensity in self.fire.items():
+                self.fire[pos] = min(1.0, intensity + 0.09)
+        if self.tick % 2 == 0:
+            return
+
+        # Advance one connected patch per spread tick. Favor open space so a single origin
+        # produces a visible front even when some neighboring junctions are very close.
+        frontier: dict[Pos, list[Pos]] = {}
+        for source, intensity in sorted(self.fire.items()):
+            if intensity < 0.55:
+                continue
+            for neighbor in sorted(set(SPREAD_LINKS[source]).union(self.roads[source])):
+                if neighbor not in self.ever_burned:
+                    frontier.setdefault(neighbor, []).append(source)
+        if not frontier:
+            return
+
+        def expansion(pos: Pos):
+            spacing = min(distance(pos, burned) for burned in self.ever_burned)
+            return spacing * self.rng.uniform(0.8, 1.2)
+
+        target = max(frontier, key=expansion)
+        source = min(frontier[target], key=lambda pos: distance(pos, target))
+        self.fire[target] = 0.49
+        self.fire_sources[target] = source
+        self.ever_burned.add(target)
 
     def snapshot(self):
         return {
             'tick': self.tick,
-            'agents': {role: {'pos': agent.pos, 'status': agent.status, 'target': agent.target}
+            'agents': {role: {'pos': agent.pos, 'status': agent.status, 'target': agent.target, 'route': agent.route, 'group_id': agent.group_id}
                        for role, agent in self.agents.items()},
-            'fire': [{'pos': pos, 'intensity': round(level, 2), 'blocked': self.blocked(pos)}
+            'fire': [{'pos': pos, 'intensity': round(level, 2), 'blocked': self.blocked(pos), 'source': self.fire_sources.get(pos)}
                      for pos, level in sorted(self.fire.items())],
             'groups': [{'id': group.id, 'pos': group.pos, 'size': group.size, 'severity': group.severity,
                         'status': group.status, 'seen': group.seen} for group in self.groups.values()],
             'shelters': [{'id': id, 'pos': site.pos, 'capacity': site.capacity, 'occupancy': site.occupancy,
                           'reserved': sum(site.reserved.values())} for id, site in self.sites.items()],
+            'alerts': [vars(call).copy() for call in self.calls.values()],
             'metrics': {'evacuated': sum(g.size for g in self.groups.values() if g.status == 'evacuated'),
                         'total': sum(g.size for g in self.groups.values()), 'hazards': len(self.fire),
                         'blocked': sum(self.blocked(pos) for pos in self.fire), 'messages': len(self.messages),
@@ -202,5 +318,6 @@ class World:
         }
 
     def export(self):
-        return {'scenario': self.scenario, 'seed': self.seed, 'baseline': self.baseline, 'frames': self.frames,
+        return {'scenario': self.scenario, 'seed': self.seed, 'baseline': self.baseline, 'origin': self.origin,
+                'medical_units': self.medical_units, 'rescue_units': self.rescue_units, 'frames': self.frames,
                 'messages': self.messages, 'traces': self.traces, 'profiles': PROFILES}

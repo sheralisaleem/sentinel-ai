@@ -12,11 +12,11 @@ from pydantic import BaseModel, Field
 
 from .agent_directory import agent_reference
 from .catalog import PROFILES, PROTOCOL, RELATIONSHIPS, TRIAGE
-from .districts import HEIGHT, NETWORKS, SCENARIOS, WIDTH
+from .districts import HEIGHT, NETWORKS, SCENARIO_ID, SCENARIOS, WIDTH, Pos
 from .policies import POLICIES
-from .world import ACTIVE, TICKS, World
+from .world import ACTIVE, MAX_CREWS, TICKS, World
 
-Scenario = Literal['ember', 'crosswind', 'harbor']
+Scenario = Literal['johar-town']
 app = FastAPI(title='Sentinel AI', version='1.0.0')
 
 
@@ -38,7 +38,10 @@ def record(state: State):
 def actor(role):
     def act(state: State):
         world = state['world']
-        if role in world.agents:
+        if role in {'medical', 'rescue'}:
+            for unit in world.units.get(role, ()):
+                POLICIES[role](world, unit)
+        elif role in world.agents:
             POLICIES[role](world)
         return state
     return act
@@ -59,16 +62,32 @@ def advance_tick(world: World):
     simulation.invoke({'world': world})
 
 
-def simulate(scenario: Scenario, seed: int, baseline=False):
-    world = World(scenario, seed, baseline)
+def simulate(scenario: Scenario, seed: int, baseline=False, origin: Pos | None = None, medical_units: int = 1, rescue_units: int = 1):
+    world = World(scenario, seed, baseline, origin, medical_units, rescue_units)
     for _ in range(TICKS):
         advance_tick(world)
     return world
 
 
 class StartRun(BaseModel):
-    scenario: Scenario = 'ember'
+    scenario: Scenario = SCENARIO_ID
     seed: int = Field(default=47, ge=0, le=1000000)
+    origin: Pos | None = None
+    medical_units: int = Field(default=1, ge=1, le=MAX_CREWS)
+    rescue_units: int = Field(default=1, ge=1, le=MAX_CREWS)
+
+
+def validate_origin(scenario: Scenario, origin: Pos | None):
+    if origin is not None and origin not in NETWORKS[scenario][0]:
+        raise HTTPException(422, 'Select a fire origin on the district road network.')
+    return origin
+
+
+def query_origin(scenario: Scenario, value: str | None):
+    if value is None:
+        return None
+    x, y = value.split(',')
+    return validate_origin(scenario, (int(x), int(y)))
 
 
 class TickRequest(BaseModel):
@@ -88,7 +107,7 @@ live_runs_lock = Lock()
 @app.post('/api/sessions', status_code=201)
 def start_run(request: StartRun):
     session = uuid4().hex
-    world = World(request.scenario, request.seed, False)
+    world = World(request.scenario, request.seed, False, validate_origin(request.scenario, request.origin), request.medical_units, request.rescue_units)
     with live_runs_lock:
         live_runs[session] = LiveRun(world)
         if len(live_runs) > 128:
@@ -135,25 +154,33 @@ def agent_directory():
 
 
 @lru_cache(maxsize=24)
-def get_run(scenario: Scenario, seed: int, baseline: bool):
-    return simulate(scenario, seed, baseline).export()
+def get_run(scenario: Scenario, seed: int, baseline: bool, origin: Pos | None = None, medical_units: int = 1, rescue_units: int = 1):
+    return simulate(scenario, seed, baseline, origin, medical_units, rescue_units).export()
 
 
 @app.get('/api/run')
-def run(scenario: Scenario = 'ember', seed: int = Query(47, ge=0, le=1000000), baseline: bool = False):
-    return get_run(scenario, seed, baseline)
+def run(scenario: Scenario = SCENARIO_ID, seed: int = Query(47, ge=0, le=1000000), baseline: bool = False,
+        origin: str | None = Query(None, pattern=r'^\d{1,3},\d{1,3}$'),
+        medical_units: int = Query(1, ge=1, le=MAX_CREWS), rescue_units: int = Query(1, ge=1, le=MAX_CREWS)):
+    return get_run(scenario, seed, baseline, query_origin(scenario, origin), medical_units, rescue_units)
 
 
 @app.get('/api/evaluate')
-def evaluate(scenario: Scenario = 'ember', seed: int = Query(47, ge=0, le=1000000), trials: int = Query(8, ge=2, le=24)):
+def evaluate(scenario: Scenario = SCENARIO_ID, seed: int = Query(47, ge=0, le=1000000), trials: int = Query(8, ge=2, le=24),
+             origin: str | None = Query(None, pattern=r'^\d{1,3},\d{1,3}$'),
+             medical_units: int = Query(1, ge=1, le=MAX_CREWS), rescue_units: int = Query(1, ge=1, le=MAX_CREWS)):
+    selected_origin = query_origin(scenario, origin)
     rows = []
-    for value in range(seed, seed + trials):
+    first_seed = min(seed, 1000001 - trials)
+    for value in range(first_seed, first_seed + trials):
         row = {'seed': value}
         for group, baseline in (('full', False), ('baseline', True)):
-            history = get_run(scenario, value, baseline)['frames']
+            history = get_run(scenario, value, baseline, selected_origin, medical_units if not baseline else 1,
+                              rescue_units if not baseline else 1)['frames']
             metrics = history[-1]['metrics']
             row[group] = {**metrics, 'exposure': sum(frame['metrics']['hazards'] for frame in history[1:])}
         rows.append(row)
     means = {group: {metric: round(mean(row[group][metric] for row in rows), 2)
                      for metric in ('evacuated', 'exposure', 'messages', 'reopened')} for group in ('full', 'baseline')}
-    return {'scenario': scenario, 'trials': trials, 'rows': rows, 'means': means}
+    return {'scenario': scenario, 'origin': selected_origin, 'medical_units': medical_units, 'rescue_units': rescue_units,
+            'trials': trials, 'rows': rows, 'means': means}

@@ -8,10 +8,10 @@ import { Agents } from './agents';
 import { EvaluationView } from './evaluation';
 import { Messages } from './messages';
 import { Operations } from './operations';
+import { maxCrews } from './model';
 import { useSimulation } from './simulation';
 import { ThemeControl } from './theme';
 import { Logo } from './ui';
-import type { ScenarioId } from './model';
 
 const pages = [
   { href: '/', label: 'Operations', icon: Map },
@@ -20,30 +20,35 @@ const pages = [
   { href: '/evaluation', label: 'Evaluation', icon: BarChart3 },
 ] as const;
 
-function ScenarioControl() {
-  const { scenario, seed, catalog, configure, loading } = useSimulation();
+function RunSettings() {
+  const { seed, origin, staffing, catalog, configure, loading } = useSimulation();
   const modal = useRef<HTMLDialogElement>(null);
-  const [choice, setChoice] = useState<ScenarioId>(scenario);
   const [draftSeed, setDraftSeed] = useState(seed);
-  const active = catalog?.scenarios.find(item => item.id === scenario);
+  const [draftStaffing, setDraftStaffing] = useState(staffing);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    configure(choice, draftSeed);
+    configure(draftSeed, origin, draftStaffing);
     modal.current?.close();
   }
 
   return <>
-    <button className="button top-scenario" disabled={!catalog || loading} onClick={() => { setChoice(scenario); setDraftSeed(seed); modal.current?.showModal(); }}>
-      <Settings2 size={15} aria-hidden="true"/><span>{active?.name ?? 'Scenario'}</span><ChevronDown size={14} aria-hidden="true"/>
+    <button className="button top-scenario" disabled={!catalog || loading} onClick={() => { setDraftSeed(seed); setDraftStaffing(staffing); modal.current?.showModal(); }}>
+      <Settings2 size={15} aria-hidden="true"/><span>Run settings</span><ChevronDown size={14} aria-hidden="true"/>
     </button>
     <dialog className="glass config-modal" ref={modal} aria-labelledby="scenario-heading">
       <form onSubmit={submit}>
-        <div className="modal-heading"><h2 id="scenario-heading">Configure scenario</h2><button type="button" className="icon-button" aria-label="Close settings" onClick={() => modal.current?.close()}><X size={18}/></button></div>
-        <label>District<select name="district" value={choice} onChange={event => setChoice(event.target.value as ScenarioId)}>{catalog?.scenarios.map(option => <option key={option.id} value={option.id}>{option.name} ({option.code})</option>)}</select></label>
+        <div className="modal-heading"><h2 id="scenario-heading">Run settings</h2><button type="button" className="icon-button" aria-label="Close settings" onClick={() => modal.current?.close()}><X size={18}/></button></div>
         <label>Random seed<input name="seed" type="number" min="0" max="1000000" step="1" inputMode="numeric" required value={Number.isNaN(draftSeed) ? '' : draftSeed} onChange={event => setDraftSeed(event.target.valueAsNumber)}/></label>
-        <p className="muted">Use the same district and seed to reproduce a run.</p>
-        <button className="button primary" type="submit"><Settings2 size={16}/> Apply scenario</button>
+        <div className="staffing-settings">
+          {([['rescue_units', 'Rescue crews'], ['medical_units', 'Medical units']] as const).map(([key, label]) => <label key={key}>{label}
+            <select value={draftStaffing[key]} onChange={event => setDraftStaffing(current => ({ ...current, [key]: Number(event.target.value) }))}>
+              {Array.from({ length: maxCrews }, (_, index) => <option key={index + 1}>{index + 1}</option>)}
+            </select>
+          </label>)}
+        </div>
+        <p className="muted">{5 + draftStaffing.rescue_units + draftStaffing.medical_units} responders. Apply to prepare a new run.</p>
+        <button className="button primary" type="submit"><Settings2 size={16}/> Apply settings</button>
       </form>
     </dialog>
   </>;
@@ -52,7 +57,7 @@ function ScenarioControl() {
 export function Dashboard() {
   const path = usePathname();
   const directory = path === '/agents';
-  const { catalog, frame, run, error, loading, configure, scenario, seed } = useSimulation();
+  const { catalog, frame, run, error, loading, configure, seed } = useSimulation();
 
   return <div className="workspace">
     <a className="skip-link" href="#main-content">Skip to content</a>
@@ -60,12 +65,12 @@ export function Dashboard() {
       <div className="topbar-inner">
         <Link href="/" className="brand"><Logo/><strong>Sentinel<span>AI</span></strong></Link>
         <nav aria-label="Main navigation">{pages.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={`nav-link ${path === href ? 'current' : ''}`} aria-current={path === href ? 'page' : undefined}><Icon size={16} strokeWidth={1.7} aria-hidden="true"/>{label}</Link>)}</nav>
-        <div className="top-actions">{!directory && <ScenarioControl/>}<ThemeControl/></div>
+        <div className="top-actions">{!directory && <RunSettings/>}<ThemeControl/></div>
       </div>
     </header>
       <main className="main-content" id="main-content" tabIndex={-1}>
         {directory ? <Agents/> : <>
-        {error && <div className="error glass" role="alert"><Activity size={18}/><div><strong>Could not load the simulation</strong><p>{error}</p></div><button className="button" onClick={() => configure(scenario, seed)}>Retry</button></div>}
+        {error && <div className="error glass" role="alert"><Activity size={18}/><div><strong>Could not load the simulation</strong><p>{error}</p></div><button className="button" onClick={() => configure(seed)}>Retry</button></div>}
         {!error && (!catalog || !frame || !run) && <div className="loading glass" role="status"><Logo/><strong>Loading the simulation…</strong></div>}
         {catalog && frame && run && !error && <div className={loading ? 'view-busy' : ''} aria-busy={loading}>
           {path === '/messages' ? <Messages/> : path === '/evaluation' ? <EvaluationView/> : <Operations/>}

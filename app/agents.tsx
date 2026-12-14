@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowRight, Braces, Check, ChevronRight, Clipboard, ContactRound, Cpu, Eye, GitFork, Radio, Search, Terminal } from 'lucide-react';
-import { memo, useEffect, useState, type CSSProperties } from 'react';
-import { agentLink, api, type AgentDirectory, type AgentReference, type AgentSection, type Message, type Relationship } from './model';
+import { ArrowRight, Braces, Check, ChevronRight, Clipboard, ContactRound, Cpu, Eye, GitFork, Radio, Search, Terminal, X } from 'lucide-react';
+import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { agentLink, api, type ActionReference, type AgentDirectory, type AgentReference, type Message, type Relationship } from './model';
 import { Empty, MessageBadge, RoleIcon } from './ui';
 
 const sections = [
@@ -25,12 +25,34 @@ function Copy({ label, text }: { label: string; text: string }) {
   </div>;
 }
 
-function Overview({ agent, peers, total }: { agent: AgentReference; peers: AgentReference[]; total: number }) {
-  const areas = [
-    { heading: 'Perception', icon: Eye, details: agent.perceives },
-    { heading: 'Available actions', icon: Braces, details: agent.tools },
-    { heading: 'State and memory', icon: Cpu, details: agent.memory },
-  ];
+function Actions({ agent, initialAction }: { agent: AgentReference; initialAction?: string }) {
+  const [selected, select] = useState<ActionReference | undefined>(() => agent.actions.find(action => action.name === initialAction));
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (selected && !dialog.current?.open) dialog.current?.showModal();
+  }, [selected]);
+
+  return <section>
+    <h4><Braces size={16} aria-hidden="true"/>Available actions</h4>
+    <ul className="reference-actions">{agent.actions.map(action => <li key={action.name}>
+      <button aria-haspopup="dialog" type="button" onClick={() => select(action)}>{action.name}<ChevronRight size={14} aria-hidden="true"/></button>
+    </li>)}</ul>
+    <dialog ref={dialog} className="glass reference-action-dialog" aria-labelledby="action-heading" aria-describedby="action-description" onClose={() => select(undefined)}>
+      {selected && <>
+        <header><div><p>{agent.name}</p><h3 id="action-heading">{selected.name}</h3></div>
+          <button className="icon-button" type="button" aria-label="Close action" onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true"/></button>
+        </header>
+        <p id="action-description">{selected.description}</p>
+        <section className="reference-code-box" aria-label="Action source">
+          <header><div><h4>Python</h4><p className="mono">{agent.implementation.path}:{selected.first_line}</p></div><Copy key={selected.name} label="Copy Python" text={selected.source}/></header>
+          <pre tabIndex={0} aria-label="Python action excerpt"><code>{selected.source}</code></pre>
+        </section>
+      </>}
+    </dialog>
+  </section>;
+}
+
+function Overview({ agent, peers, total, initialAction }: { agent: AgentReference; peers: AgentReference[]; total: number; initialAction?: string }) {
   return <div className="reference-content">
     <h3>Behavior profile</h3>
     <dl className="reference-meta">
@@ -39,10 +61,16 @@ function Overview({ agent, peers, total }: { agent: AgentReference; peers: Agent
       <div><dt>Roster</dt><dd>{agent.baseline ? 'Full and baseline' : 'Full roster'}</dd></div>
       <div><dt>Turn order</dt><dd>Agent {agent.schedule_order} of {total}</dd></div>
     </dl>
-    <div className="reference-capabilities">{areas.map(({ heading, icon: Icon, details }) => <section key={heading}>
-      <h4><Icon size={16} aria-hidden="true"/>{heading}</h4>
-      <ul>{details.map(detail => <li key={detail}>{detail}</li>)}</ul>
-    </section>)}</div>
+    <p className="reference-intro"><strong>Custom fire deployment.</strong> {agent.deployment}</p>
+    <div className="reference-capabilities">
+      <section><h4><Eye size={16} aria-hidden="true"/>Perception</h4><ul>{agent.perceives.map(detail => <li key={detail}>{detail}</li>)}</ul></section>
+      <Actions agent={agent} initialAction={initialAction}/>
+      <section><h4><Cpu size={16} aria-hidden="true"/>State and memory</h4><ul>{agent.memory.map(detail => <li key={detail}>{detail}</li>)}</ul></section>
+    </div>
+    <section className="reference-decision" aria-labelledby="decision-flow-heading">
+      <h4 id="decision-flow-heading"><GitFork size={16} aria-hidden="true"/>Decision flow</h4>
+      <ol>{agent.decision_flow.map(step => <li key={step.title}><strong>{step.title}</strong><p>{step.description}</p></li>)}</ol>
+    </section>
     <section className="reference-peers">
       <h4>Works with</h4>
       <ul>{peers.map(peer => <li key={peer.id}><Link href={agentLink(peer.id)} scroll={false}><RoleIcon profile={peer} size={25}/>{peer.name}<ChevronRight size={13} aria-hidden="true"/></Link></li>)}</ul>
@@ -177,7 +205,7 @@ export const Agents = memo(function Agents() {
       <header className="reference-identity"><RoleIcon profile={agent} size={49}/><div><h2 id="profile-heading">{agent.name}</h2><p>{agent.summary}</p></div><code>{agent.code}</code></header>
       <nav className="reference-tabs" aria-label="Agent profile sections">{sections.map(({ id, label, icon: Icon }) =>
         <Link href={agentLink(agent.id, id)} scroll={false} key={id} aria-current={id === active ? 'page' : undefined}><Icon size={15} aria-hidden="true"/>{label}</Link>)}</nav>
-      {active === 'overview' && <Overview agent={agent} peers={peers} total={directory.agents.length}/>}
+      {active === 'overview' && <Overview key={`${agent.id}:${params.get('action') ?? ''}`} agent={agent} peers={peers} total={directory.agents.length} initialAction={params.get('action') ?? undefined}/>}
       {active === 'relationships' && <Relationships agent={agent} directory={directory} relationships={relationships}/>}
       {active === 'messages' && <MessageExamples key={agent.id} agent={agent} directory={directory}/>}
       {active === 'implementation' && <Implementation key={agent.id} agent={agent}/>}

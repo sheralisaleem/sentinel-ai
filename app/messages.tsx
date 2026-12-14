@@ -3,7 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { ArrowRight, ArrowUpRight, Braces, ChevronDown, ChevronLeft, ChevronRight, GitBranch, Network, Radio, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { api, msgColors, tickLabel, type Catalog, type Message, type Performative, type Pos, type Role, type Run } from './model';
+import { activeScenario, api, maxCrews, msgColors, setupQuery, tickLabel, unitCode, type Catalog, type Message, type Performative, type Pos, type Role, type Run } from './model';
 import { useSimulation } from './simulation';
 import { Empty, MessageBadge, RoleIcon, SectionTitle, roleIcons } from './ui';
 
@@ -50,10 +50,14 @@ export function Messages() {
   const { catalog, run, tick, latest, total, go, step, stepping, configure, loading, viewRecording } = useSimulation();
   const params = useSearchParams();
   const requested = params.get('packet');
-  const requestedScenario = catalog?.scenarios.find(item => item.id === params.get('scenario'))?.id;
+  const requestedScenario = params.get('scenario');
+  const retiredScenario = requestedScenario !== null && requestedScenario !== activeScenario;
   const seedValue = params.get('seed');
   const seedNumber = Number(seedValue);
   const requestedSeed = seedValue && Number.isInteger(seedNumber) && seedNumber >= 0 && seedNumber <= 1_000_000 ? seedNumber : undefined;
+  const requestedOrigin = params.get('origin');
+  const requestedMedical = Number(params.get('medical_units') ?? 1);
+  const requestedRescue = Number(params.get('rescue_units') ?? 1);
   const [selectedId, setSelectedId] = useState<string>();
   const [type, setType] = useState('all');
   const [agent, setAgent] = useState('all');
@@ -62,12 +66,32 @@ export function Messages() {
   const [linkError, setLinkError] = useState('');
   const loadedLink = useRef<string | null>(null);
   useEffect(() => {
-    if (!requested) { loadedLink.current = null; return; }
-    const key = `${requested}/${requestedScenario ?? ''}/${requestedSeed ?? ''}`;
-    if (!run || loading || key === loadedLink.current) return;
-    if ((requestedScenario && run.scenario !== requestedScenario) || (requestedSeed !== undefined && run.seed !== requestedSeed)) {
-      configure(requestedScenario ?? run.scenario, requestedSeed ?? run.seed);
-      return;
+    if (!requested || retiredScenario) { loadedLink.current = null; setLinkError(''); return; }
+    const key = `${requested}/${requestedScenario ?? ''}/${requestedSeed ?? ''}/${requestedOrigin ?? ''}/${requestedMedical}/${requestedRescue}`;
+    if (!catalog || !run || loading || key === loadedLink.current) return;
+    if (requestedSeed !== undefined || requestedOrigin !== null) {
+      const map = catalog.scenarios.find(item => item.id === run.scenario)?.map;
+      let origin: Pos | null = null;
+      if (requestedOrigin !== null) {
+        const [x, y] = requestedOrigin.split(',').map(Number);
+        if (!/^\d{1,3},\d{1,3}$/.test(requestedOrigin) || !map || x >= map.columns || !map.points[y * map.columns + x]) {
+          loadedLink.current = key;
+          setLinkError('This link has an invalid fire origin.');
+          return;
+        }
+        origin = [x, y];
+      }
+      const seed = requestedSeed ?? run.seed;
+      if (![requestedMedical, requestedRescue].every(count => Number.isInteger(count) && count >= 1 && count <= maxCrews)) {
+        loadedLink.current = key;
+        setLinkError('This link has invalid crew counts.');
+        return;
+      }
+      const next = { scenario: run.scenario, seed, origin, medical_units: requestedMedical, rescue_units: requestedRescue };
+      if (setupQuery(next) !== setupQuery(run)) {
+        configure(seed, origin, { medical_units: requestedMedical, rescue_units: requestedRescue });
+        return;
+      }
     }
     const packet = run.messages.find(message => message.id === requested);
     if (packet || latest >= total) {
@@ -77,7 +101,7 @@ export function Messages() {
       return;
     }
     const controller = new AbortController();
-    api<Run>(`run?scenario=${run.scenario}&seed=${run.seed}`, controller.signal).then(recording => {
+    api<Run>(`run?${setupQuery(run)}`, controller.signal).then(recording => {
       if (controller.signal.aborted) return;
       loadedLink.current = key;
       const match = recording.messages.find(item => item.id === requested);
@@ -89,21 +113,23 @@ export function Messages() {
       setLinkError('Could not load this recorded message.');
     });
     return () => controller.abort();
-  }, [requested, requestedScenario, requestedSeed, run, loading, latest, total, tick, go, configure, viewRecording]);
+  }, [requested, requestedScenario, requestedSeed, requestedOrigin, requestedMedical, requestedRescue, retiredScenario, catalog, run, loading, latest, total, tick, go, configure, viewRecording]);
   if (!catalog || !run) return null;
   const roles = Object.fromEntries(catalog.roles.map(role => [role.id, role])) as Record<Role, Catalog['roles'][number]>;
+  const senderCode = (packet: Message) => unitCode(roles[packet.sender], packet.sender_unit ?? packet.sender);
+  const receiverCode = (packet: Message) => unitCode(roles[packet.receiver], packet.receiver_unit ?? packet.receiver);
   const packets = run.messages.filter(message => allTicks || message.tick <= tick);
   const filtered = packets.filter(packet => (agent === 'all' || packet.sender === agent || packet.receiver === agent) && (type === 'all' || packet.type === type)
     && `${packet.id} ${packet.summary} ${packet.payload.topic} ${roles[packet.sender].name} ${roles[packet.receiver].name}`.toLowerCase().includes(query.trim().toLowerCase())).reverse();
-  const selected = filtered.find(packet => packet.id === (selectedId ?? requested)) ?? filtered[0];
+  const selected = filtered.find(packet => packet.id === (selectedId ?? (retiredScenario ? undefined : requested))) ?? filtered[0];
   const thread = selected ? packets.filter(packet => packet.correlation_id === selected.correlation_id) : [];
-  const packetJSON = selected && { id: selected.id, tick: selected.tick, sender: roles[selected.sender].code, receiver: roles[selected.receiver].code, performative: selected.type, correlation_id: selected.correlation_id,
+  const packetJSON = selected && { id: selected.id, tick: selected.tick, sender: senderCode(selected), receiver: receiverCode(selected), performative: selected.type, correlation_id: selected.correlation_id,
     payload: Object.fromEntries(Object.entries(selected.payload).filter(([, value]) => value !== null)) };
   const types = Object.keys(catalog.protocol) as Performative[];
 
   return <>
     <h1 className="sr-only">Message Flow</h1>
-    {linkError && <p className="mission-error" role="alert">{linkError}</p>}
+    {(linkError || (retiredScenario && requested)) && <p className="mission-error" role="alert">{retiredScenario ? 'This message belongs to a district that is no longer available.' : linkError}</p>}
     <div className="message-layout">
       <section className="glass network-panel">
         <SectionTitle icon={Network} action={<div className="network-ticks"><button className="icon-button" aria-label="Previous tick" disabled={!tick} onClick={() => go(tick - 1)}><ChevronLeft size={17}/></button><span className="map-chip">{allTicks ? 'All recorded ticks' : `Tick ${tickLabel(tick)}`}</span><button className="icon-button" aria-label="Next tick" disabled={stepping || tick === total} onClick={step}><ChevronRight size={17}/></button></div>}>Communication network</SectionTitle>
@@ -113,7 +139,7 @@ export function Messages() {
       <section className="glass packet-panel">
         <SectionTitle icon={Braces} action={selected && <MessageBadge type={selected.type}/>}>Packet inspector</SectionTitle>
         {!selected ? <Empty>Select a message to inspect its payload.</Empty> : <>
-          <div className="packet-heading"><strong>{selected.summary}</strong><small>{catalog.protocol[selected.type]}</small><div className="packet-route"><RoleIcon profile={roles[selected.sender]} size={25}/>{roles[selected.sender].code}<ArrowRight size={14}/><RoleIcon profile={roles[selected.receiver]} size={25}/>{roles[selected.receiver].code}</div></div>
+          <div className="packet-heading"><strong>{selected.summary}</strong><small>{catalog.protocol[selected.type]}</small><div className="packet-route"><RoleIcon profile={roles[selected.sender]} size={25}/>{senderCode(selected)}<ArrowRight size={14}/><RoleIcon profile={roles[selected.receiver]} size={25}/>{receiverCode(selected)}</div></div>
           <pre className="code-panel packet-code">{JSON.stringify(packetJSON, null, 2)}</pre>
           <div className="thread"><div><GitBranch size={14}/> Conversation <span className="mono muted">{selected.correlation_id}</span></div><div>{thread.map(packet => <button key={packet.id} className={`map-chip ${packet.id === selected.id ? 'current-packet' : ''}`} onClick={() => { setType('all'); setAgent('all'); setQuery(''); setSelectedId(packet.id); }}>{packet.id} <ArrowUpRight size={11}/></button>)}</div></div>
         </>}
@@ -126,7 +152,7 @@ export function Messages() {
           <label className="checkbox"><input type="checkbox" checked={allTicks} onChange={event => setAllTicks(event.target.checked)}/> All recorded ticks</label>
         </div>
         <div className="packet-rows"><div className="packet-headers"><span>Tick</span><span>Type</span><span>Route</span><span>Message</span></div>
-          {filtered.length ? filtered.map(packet => <button key={packet.id} className={`packet-row ${selected?.id === packet.id ? 'selected' : ''}`} onClick={() => setSelectedId(packet.id)} aria-pressed={selected?.id === packet.id}><span className="mono muted">T{tickLabel(packet.tick)}</span><MessageBadge type={packet.type}/><span className="packet-row-route">{roles[packet.sender].code}<ArrowRight size={12}/>{roles[packet.receiver].code}</span><strong>{packet.summary}</strong><ArrowUpRight size={13}/></button>) : <Empty>There are no packets matching these filters.</Empty>}
+          {filtered.length ? filtered.map(packet => <button key={packet.id} className={`packet-row ${selected?.id === packet.id ? 'selected' : ''}`} onClick={() => setSelectedId(packet.id)} aria-pressed={selected?.id === packet.id}><span className="mono muted">T{tickLabel(packet.tick)}</span><MessageBadge type={packet.type}/><span className="packet-row-route">{senderCode(packet)}<ArrowRight size={12}/>{receiverCode(packet)}</span><strong>{packet.summary}</strong><ArrowUpRight size={13}/></button>) : <Empty>There are no packets matching these filters.</Empty>}
         </div>
       </section>
       <section className="glass protocol-panel"><SectionTitle icon={Braces}>Message types</SectionTitle><div className="protocol-list">{types.map(value => <button className={value === type ? 'selected' : ''} key={value} onClick={() => setType(old => old === value ? 'all' : value)}><MessageBadge type={value}/><span>{catalog.protocol[value]}</span></button>)}</div></section>

@@ -21,10 +21,20 @@ Open [http://localhost:3000](http://localhost:3000). The launcher starts Next.js
 
 ## Try a run
 
-1. In **Operations**, select **Start run**. Use **Pause run** and the tick controls to inspect individual decisions and messages.
-2. Select a marker on the map to follow that agent. Expand **Decision trace** to see its observations, applied rule, and evidence.
+1. In **Operations**, select **Set fire origin** and click the map to start from one location on the modeled road network. **Start run** sounds the fire alert and sends the Scout directly to the report. Use the speaker in the playback controls to mute the alert. **Use default** restores the preset fire sites.
+2. Select a milestone or event popup to open its **Outcome trace**. Click any step to jump to the relevant tick and inspect its rule, action, and result. Select an agent and switch to **Agent view** to inspect its route and reports.
 3. Open **Agent Lab** to browse profiles, example packets, role prompts, and Python policies without starting a run.
-4. Use the district menu to try a different street network or repeat a scenario with the same seed. Use **Evaluation** to compare the full and baseline rosters.
+4. Open **Run settings** to set a seed, one to three Rescue crews, and one to three Medical units. In **Evaluation**, select a seed and use **Play comparison** to replay the full and baseline runs together.
+
+The Johar Town map is bundled and needs no map API key or external tile requests. It uses 3D rendering when WebGL is available and switches to the same street geometry in 2D otherwise.
+
+**Emergency calls** shows open and resolved simulated reports. Select the Scout’s assignment to follow its route. **Evacuation** tracks people waiting for rescue, ready for pickup, in transport, and at shelter. Wide overviews place these panels beside the map, and narrower or zoomed views place them below it.
+
+## Present a live demo
+
+Choose a seed and crew counts in **Run settings**, then select **Start demo** in Operations. The Sighting, Rescue, Transport, and Shelter arrival chapters become available when the featured group reaches each stage. Click a recorded chapter to revisit it, or let playback continue through the handoffs. Select **Show outcome trace** to connect the arrival back to the Scout’s report.
+
+Once **Use saved replay** becomes available, you can continue from a recording of the same run setup if the live run stalls. **Exit demo** returns to your original Operations run.
 
 ## Production build
 

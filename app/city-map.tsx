@@ -1,175 +1,394 @@
 'use client';
 
-import { Building2, Layers3, LocateFixed, Minus, Plus, X } from 'lucide-react';
+import { ArrowUpRight, Ban, Crosshair, FlagTriangleRight, GraduationCap, HousePlus, Layers3, LocateFixed, Minus, Plus, Users, X } from 'lucide-react';
 import Link from 'next/link';
-import { memo, useLayoutEffect, useState } from 'react';
-import { between, DistrictArtwork, junction, mapHeight, mapWidth, roadKey, roadPath } from './district-art';
-import { coordinate, packetLink, type DistrictMap, type Frame, type Message, type Pos, type Profile, type Role, type Run, type Scenario } from './model';
-import { sameCell } from './mission-events';
-import { MessageBadge, roleIcons } from './ui';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import type { AgentKnowledge } from './abm-inspection';
+import { CityBackdrop } from './city-backdrop';
+import { between, DistrictLabels, junction, nearestJunction, roadKey, roadPath, routePoints, traveledRoute } from './district-art';
+import { FireLayer } from './fire-layer';
+import { MapDispatch, scoutCall } from './map-dispatch';
+import { coordinate, packetLink, unitRole, type DistrictMap, type Frame, type Pos, type UnitId, type UnitProfile, type Run, type RunSetup, type Scenario } from './model';
+import { cellKey, sameCell, type MissionEvent } from './mission-events';
+import { agentOffsets, civilianMarker, visibleCivilians } from './map-symbols';
+import { mapViewport, responseBounds, type MapCamera } from './map-viewport';
+import { motionProgress, type MotionWindow } from './simulation';
+import { roleIcons } from './ui';
 
-type Viewport = { x: number; y: number; width: number; height: number };
 type MotionProps = {
-  map: DistrictMap; frame: Frame; previous?: Frame; roles: Profile[]; focusRole?: Role; packet?: Message;
-  duration: number; viewport: Viewport; run: Pick<Run, 'scenario' | 'seed'>; layers: boolean;
-  onAgent: (id: Role) => void; onClear: () => void;
+  map: DistrictMap; frame: Frame; previous?: Frame; roles: UnitProfile[]; focusRole?: UnitId; pinnedRole?: UnitId; event?: MissionEvent;
+  motion?: MotionWindow; symbolScale: number; run: Run; showEnvironment: boolean;
+  onAgent?: (id: UnitId) => void;
 };
 
-function useTravel(tick: number, previous: Frame | undefined, duration: number) {
+function useTravel(previous: Frame | undefined, motion?: MotionWindow) {
   const [progress, setProgress] = useState(1);
   useLayoutEffect(() => {
     const preference = matchMedia('(prefers-reduced-motion: reduce)');
-    if (!previous || !duration || preference.matches) { setProgress(1); return; }
-    setProgress(0);
-    const start = performance.now();
-    let request: number;
+    if (!previous || !motion) { setProgress(1); return; }
+    const segment = motion;
+    let request = 0;
     function draw(now: number) {
-      const t = Math.min(1, (now - start) / duration);
+      const t = preference.matches ? 1 : motionProgress(segment, now);
       setProgress(t);
       if (t < 1) request = requestAnimationFrame(draw);
     }
-    const stop = () => { cancelAnimationFrame(request); setProgress(1); };
-    preference.addEventListener('change', stop);
-    request = requestAnimationFrame(draw);
-    return () => { cancelAnimationFrame(request); preference.removeEventListener('change', stop); };
-  }, [tick, previous, duration]);
+    function refresh() {
+      cancelAnimationFrame(request);
+      draw(performance.now());
+    }
+    preference.addEventListener('change', refresh);
+    refresh();
+    return () => { cancelAnimationFrame(request); preference.removeEventListener('change', refresh); };
+  }, [previous, motion]);
   return progress;
 }
 
-const Environment = memo(function Environment({ map, frame, previous }: { map: DistrictMap; frame: Frame; previous?: Frame }) {
-  const closed = new Set(frame.fire.filter(cell => cell.blocked).map(cell => cell.pos.join(',')));
-  const priorFire = new Set(previous?.fire.map(cell => cell.pos.join(',')));
+const Environment = memo(function Environment({ map, frame, previous, animate, scale, destination }: {
+  map: DistrictMap; frame: Frame; previous?: Frame; animate: boolean; scale: number; destination?: Pos;
+}) {
+  const closed = new Set(frame.fire.filter(cell => cell.blocked).map(cell => cellKey(cell.pos)));
+  const priorShelter = new Map(previous?.shelters.map(site => [site.id, site.occupancy]));
+  const hospital = map.labels.find(label => label.kind === 'hospital');
   return <g>
-    {frame.fire.map(({ pos, blocked, intensity }) => {
-      const [x, y] = junction(map, pos);
-      return <g key={coordinate(pos)} className={priorFire.has(pos.join(',')) ? undefined : 'new-fire'}>
-        <circle cx={x} cy={y} r={28 + intensity * 11} className="fire-halo" opacity={.48 + intensity * .43}/>
-        <circle cx={x} cy={y} r={11 + intensity * 10} className="fire-core"/>
-        <title>{coordinate(pos)} fire intensity {intensity.toFixed(2)}{blocked ? ', junction closed' : ''}</title>
-      </g>;
-    })}
-    <g className="closed-streets">{map.roads.filter(road => closed.has(road.a.join(',')) || closed.has(road.b.join(','))).map(road => <path key={roadKey(road.a, road.b)} d={roadPath(map, road)}/>)}</g>
+    <g className="closed-streets">{map.roads.filter(road => closed.has(cellKey(road.a)) || closed.has(cellKey(road.b))).map(road => <path key={roadKey(road.a, road.b)} d={roadPath(map, road)}/>)}</g>
     {frame.fire.filter(cell => cell.blocked).map(({ pos }) => {
       const [x, y] = junction(map, pos);
-      return <g key={coordinate(pos)}><circle cx={x} cy={y} r="7" className="closure-icon"/><path d={`M${x - 3.7},${y}h7.4`} className="closure-bar"/></g>;
+      return <g key={coordinate(pos)} className="closure-symbol" transform={`translate(${x + 15 * scale},${y + 9 * scale}) scale(${scale})`}>
+        <circle r="6.7"/><Ban x={-4.3} y={-4.3} size={8.6} strokeWidth={2.4}/><title>{coordinate(pos)} junction closed</title>
+      </g>;
     })}
-    {frame.groups.filter(group => group.seen && (group.status === 'trapped' || group.status === 'extracted')).map(group => {
-      const [x, y] = junction(map, group.pos);
-      return <g key={group.id} transform={`translate(${x + 12},${y - 12})`}><path d="M0-5 5 0 0 5-5 0Z" className="civilian-pin"/><text x="8" y="3" className="group-label">{group.id}</text><title>{group.id}, {group.size} civilians, {group.status}</title></g>;
+    {visibleCivilians(frame).map(group => {
+      const [x, y] = civilianMarker(map, group.pos, scale);
+      return <g key={group.id} className="civilian-landmark" data-status={group.status} transform={`translate(${x},${y}) scale(${scale})`}>
+        <rect x="-13" y="-8" width="26" height="16" rx="5"/><Users x={-9} y={-5} size={10} strokeWidth={2.1}/>
+        <text x="5" y="3" textAnchor="middle">{group.size}</text><title>{group.id}, {group.size} civilians {group.status === 'trapped' ? 'at risk' : 'ready for pickup'}</title>
+      </g>;
     })}
     {frame.shelters.map(site => {
       const [x, y] = junction(map, site.pos);
-      return <g key={site.id} transform={`translate(${x},${y})`}><rect x="-12" y="-12" width="24" height="24" rx="4" className="shelter-pin"/><Building2 x={-7} y={-7} size={14} color="var(--role-shelter)"/><text y="-23" className="shelter-label" textAnchor="middle">{site.id} {site.occupancy}/{site.capacity}</text><title>{site.id}, {site.occupancy} of {site.capacity} occupied</title></g>;
+      const arrivals = site.occupancy - (priorShelter.get(site.id) ?? site.occupancy);
+      const named = hospital?.name === site.id;
+      const receiving = destination && sameCell(destination, site.pos);
+      const description = `${site.id} roadside intake, ${site.occupancy} of ${site.capacity} sheltered${receiving ? ', receiving this Medical unit' : ''}`;
+      return <g key={site.id} className="shelter-landmark" data-destination={receiving || undefined} role="img" tabIndex={0} aria-label={description}
+        transform={`translate(${x},${y}) scale(${scale})`}>
+        {arrivals > 0 && animate && <circle key={frame.tick} r="17" className="shelter-ripple"/>}
+        <rect x="-12" y="-12" width="24" height="24" rx="5" className="shelter-symbol"/><HousePlus x={-7.5} y={-7.5} size={15} strokeWidth={2.1}/>
+        <g transform="translate(15 -9)" pointerEvents="none">
+          <rect width={named ? 126 : 30} height="18" rx="4" className="shelter-plaque"/>
+          <text x={named ? 7 : 15} y="12" textAnchor={named ? 'start' : 'middle'} className="shelter-name">
+            {named ? `${site.id} · ${site.occupancy}/${site.capacity}` : `${site.occupancy}/${site.capacity}`}
+          </text>
+        </g>
+        {!named && <g className="shelter-tooltip" transform="translate(-52 -40)" pointerEvents="none" aria-hidden="true">
+          <rect width="104" height="22" rx="4" className="shelter-plaque"/>
+          <text x="52" y="14" textAnchor="middle" className="shelter-name">{site.id}</text>
+        </g>}
+        <title>{description}</title>
+      </g>;
     })}
   </g>;
 });
 
-function trimmedLine(from: Pos, to: Pos): [Pos, Pos] {
-  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const margin = Math.min(.33, 17 / (length || 1));
-  return [between(from, to, margin), between(from, to, 1 - margin)];
-}
+const statusCopy: Record<string, string> = {
+  Ready: 'Ready for the run to start',
+  'Investigating fire': 'Flying directly to verify the fire alert',
+  'Investigating civilian': 'Flying to verify a report of civilians needing help',
+  'Investigating road closure': 'Flying to check a reported blocked road',
+  Coordinating: 'Reviewing reports and assigning crews',
+  'On standby': 'Waiting for an assignment', 'Awaiting refill': 'Waiting for more water', Replanning: 'Looking for another route',
+  'En route': 'Traveling to the assignment', Suppressing: 'Using water to bring the fire under control',
+  'Out of stock': 'No reserve water left to deliver', 'Staging supplies': 'Moving closer to the fire crew', Resupplying: 'Bringing water to the fire crew', Delivered: 'Water delivered to the fire crew',
+  'Locating group': 'Heading to the trapped group', Extracting: 'Getting the group ready for pickup', Transporting: 'Transporting civilians',
+  'Awaiting capacity': 'Waiting for a shelter with room', 'Handoff complete': 'Civilians safely delivered to shelter',
+  'Managing capacity': 'Checking and reserving shelter places',
+};
 
-function markerOffset(frame: Frame | undefined, id: Role, position: Pos, roles: Profile[]) {
-  const peers = roles.filter(role => {
-    const agent = frame?.agents[role.id];
-    return agent && sameCell(agent.pos, position);
-  });
-  return { peers: peers.length, offset: peers.length ? (peers.findIndex(role => role.id === id) - (peers.length - 1) / 2) * 22 : 0 };
-}
-
-function Callout({ anchor, viewport, packet, profile, status, current, run, onClear }: {
-  anchor: Pos; viewport: Viewport; packet?: Message; profile?: Profile; status?: string; current?: Pos;
-  run: Pick<Run, 'scenario' | 'seed'>; onClear: () => void;
+function Callout({ event, profile, status, current, target, run, onClear, onEvent }: {
+  event?: MissionEvent; profile?: UnitProfile; status?: string; current?: Pos; target?: Pos | null;
+  run: RunSetup; onClear?: () => void; onEvent?: (event: MissionEvent) => void;
 }) {
-  const [x, y] = anchor;
-  if (x < viewport.x + 12 || x > viewport.x + viewport.width - 12 || y < viewport.y + 12 || y > viewport.y + viewport.height - 12) return null;
-  const width = 173;
-  const height = 69;
-  const placeRight = x + width + 29 < viewport.x + viewport.width;
-  const left = placeRight ? x + 23 : Math.max(viewport.x + 9, x - width - 23);
-  const top = Math.max(viewport.y + 10, Math.min(y - 70, viewport.y + viewport.height - height - 12));
-  const edgeX = placeRight ? left : left + width;
-  return <g className="live-callout" data-callout={packet ? 'event' : 'agent'}>
-    <path d={`M${x},${y} L${edgeX},${top + 40}`} className="callout-leader"/>
-    <foreignObject x={left} y={top} width={width} height={height} className="callout-object">
-      {packet ? <Link href={packetLink(packet.id, run)} className="map-callout-card" aria-label={`Inspect ${packet.summary}`}>
-        <MessageBadge type={packet.type}/><strong>{packet.summary}</strong>
-      </Link> : <div className="map-callout-card" aria-label={`${profile?.name} map details`}>
-        <div className="callout-row"><span>{profile?.code} {current && `· ${coordinate(current)}`}</span><button type="button" aria-label="Close agent popup" onClick={onClear}><X size={12} aria-hidden="true"/></button></div>
-        <strong>{status}</strong>
+  const headingTo = status === 'En route' && target && current && !sameCell(current, target) ? `Traveling toward ${coordinate(target)}` : undefined;
+  const action = headingTo ?? (status && statusCopy[status]) ?? status;
+  return <div className="live-callout" data-kind={event?.kind} data-callout={event ? 'event' : 'agent'}>
+      {event && onEvent ? <button type="button" onClick={() => onEvent(event)} className="map-callout-card" aria-label={`Trace ${event.title}`}>
+        <span className="callout-row">{event.label} <ArrowUpRight size={11} aria-hidden="true"/></span><strong>{event.title}</strong>
+      </button> : event?.packet ? <Link href={packetLink(event.packet.id, run)} className="map-callout-card" aria-label={`Inspect ${event.title}`}>
+        <span className="callout-row">{event.label} <ArrowUpRight size={11} aria-hidden="true"/></span><strong>{event.title}</strong>
+      </Link> : <div className="map-callout-card" aria-label={event ? event.title : `${profile?.name} map details`}>
+        <div className="callout-row">{event ? event.label : <><span>{profile?.short} {current && `· ${coordinate(current)}`}</span><button type="button" aria-label="Close agent popup" onClick={onClear}><X size={12} aria-hidden="true"/></button></>}</div>
+        <strong>{event?.title ?? action}</strong>
       </div>}
-    </foreignObject>
-  </g>;
+  </div>;
 }
 
-function MovingOverlay({ map, frame, previous, roles, focusRole, packet, duration, viewport, run, layers, onAgent, onClear }: MotionProps) {
-  const progress = useTravel(frame.tick, previous, duration);
+function lineThrough(points: Pos[]) {
+  return `M${points.map(point => point.join(',')).join(' L')}`;
+}
+
+const RouteHistory = memo(function RouteHistory({ map, run, tick, roles, focusRole }: { map: DistrictMap; run: Run; tick: number; roles: UnitProfile[]; focusRole?: UnitId }) {
+  const recent = run.frames.slice(Math.max(0, tick - 5), tick);
+  return <g className="unit-history" aria-hidden="true">{roles.filter(profile => profile.id === focusRole).map(profile => {
+    const points: Pos[] = [];
+    for (const frame of recent) {
+      const agent = frame.agents[profile.id];
+      if (agent && (!points.length || !sameCell(points[points.length - 1], agent.pos))) points.push(agent.pos);
+    }
+    return points.length > 1 && <path key={profile.id} className="unit-track" data-focus={profile.id === focusRole}
+      style={{ '--unit-color': `var(--role-${profile.role})` } as CSSProperties} d={lineThrough(routePoints(map, points, profile.role === 'scout'))}/>;
+  })}</g>;
+});
+
+function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, event, motion, symbolScale, run, showEnvironment, onAgent, destination }: MotionProps & { destination?: Pos }) {
+  const progress = useTravel(previous, motion);
+  const offsets = useMemo(() => agentOffsets(map, frame, roles, symbolScale, showEnvironment), [map, frame, roles, symbolScale, showEnvironment]);
+  const previousOffsets = useMemo(() => previous ? agentOffsets(map, previous, roles, symbolScale, showEnvironment) : undefined,
+    [map, previous, roles, symbolScale, showEnvironment]);
   const markers = roles.flatMap(profile => {
     const agent = frame.agents[profile.id];
     if (!agent) return [];
     const old = previous?.agents[profile.id];
-    const from = junction(map, old?.pos ?? agent.pos);
-    const to = junction(map, agent.pos);
-    const { offset, peers } = markerOffset(frame, profile.id, agent.pos, roles);
-    const priorOffset = old ? markerOffset(previous, profile.id, old.pos, roles).offset : offset;
-    const position = between(from, to, progress);
-    return [{ profile, agent, from, position: [position[0] + priorOffset + (offset - priorOffset) * progress, position[1]] as Pos, peers }];
+    const from = old?.pos ?? agent.pos;
+    const offset = offsets[profile.id] ?? [0, 0];
+    const priorOffset = previousOffsets?.[profile.id] ?? offset;
+    const trail = traveledRoute(routePoints(map, [from, agent.pos], profile.role === 'scout'), progress);
+    const traveled = trail[trail.length - 1];
+    const [x, y] = between(priorOffset, offset, progress);
+    return [{ profile, agent, trail, anchor: traveled, position: [traveled[0] + x * symbolScale, traveled[1] + y * symbolScale] as Pos,
+      shifted: Math.hypot(x, y) > 3, moved: !sameCell(from, agent.pos) }];
   });
   const focus = markers.find(marker => marker.profile.id === focusRole);
-  const sender = markers.find(marker => marker.profile.id === packet?.sender);
-  const receiver = markers.find(marker => marker.profile.id === packet?.receiver);
-  const location = Array.isArray(packet?.payload.location) ? junction(map, packet.payload.location) : undefined;
-  const exchange = sender && receiver && !sameCell(sender.position, receiver.position) ? trimmedLine(sender.position, receiver.position) : undefined;
-  const target = focus?.agent.target && !sameCell(focus.agent.pos, focus.agent.target) ? junction(map, focus.agent.target) : undefined;
-  const eventAnchor = location ?? receiver?.position ?? sender?.position;
+  const packet = !pinnedRole ? event?.packet : undefined;
+  const eventPosition = event?.position;
+  const location = eventPosition ? junction(map, eventPosition) : undefined;
+  const planned = focus?.agent.route && routePoints(map, focus.agent.route, focus.profile.role === 'scout');
+  const target = planned && planned.length > 1 ? planned[planned.length - 1] : undefined;
+  const focusColor = { '--unit-color': `var(--role-${focusRole && unitRole(focusRole)})` } as CSSProperties;
   return <g>
-    {packet && exchange && <path key={packet.id} className="exchange-line" d={`M${exchange[0].join(',')} L${exchange[1].join(',')}`} markerEnd="url(#exchange-arrow)" aria-hidden="true"/>}
-    {packet && location && <g className="map-event-location" transform={`translate(${location[0]},${location[1]})`} aria-hidden="true"><circle r="18"/><circle r="4"/></g>}
-    {focus && !sameCell(focus.from, focus.position) && <path className="agent-trail" d={`M${focus.from.join(',')} L${focus.position.join(',')}`} aria-hidden="true"/>}
-    {target && <g className="agent-target" transform={`translate(${target[0]},${target[1]})`} aria-hidden="true"><circle r="12"/><text y="-15" textAnchor="middle">Goal</text></g>}
-    {markers.map(({ profile, agent, position: [x, y], peers }, index) => {
-      const Icon = roleIcons[profile.id];
-      const color = `var(--role-${profile.id})`;
-      const active = focusRole === profile.id || packet?.sender === profile.id || packet?.receiver === profile.id;
-      return <g key={profile.id} className="map-agent" data-role={profile.id} transform={`translate(${x.toFixed(2)},${y.toFixed(2)})`}>
-        <g tabIndex={0} role="button" aria-label={`Follow ${profile.name} at ${coordinate(agent.pos)}`} aria-pressed={focusRole === profile.id}
-          onClick={() => onAgent(profile.id)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onAgent(profile.id); } }}>
-          {active && <circle r="17" fill={color} fillOpacity=".15" stroke={color} strokeWidth="1"/>}
-          <circle r="12" fill="var(--map-marker)" stroke={color} strokeWidth="1.6"/>
-          <Icon x={-7} y={-7} size={14} color={color} strokeWidth={1.85}/>
+    {focusRole && <RouteHistory map={map} run={run} tick={frame.tick} roles={roles} focusRole={focusRole}/>}
+    {planned && planned.length > 1 && <path className="planned-route" data-route={focusRole} d={lineThrough(planned)} style={focusColor} aria-hidden="true"/>}
+    {target && !destination && <g className="agent-goal" transform={`translate(${target[0]},${target[1]}) scale(${symbolScale})`} style={focusColor} aria-hidden="true"><circle r="9.5"/><FlagTriangleRight x={-5.5} y={-5.5} size={11}/></g>}
+    {markers.filter(marker => marker.moved).map(({ profile, trail }) => <path key={profile.id} className="current-track" data-focus={profile.id === focusRole}
+      style={{ '--unit-color': `var(--role-${profile.role})` } as CSSProperties} d={lineThrough(trail)} aria-hidden="true"/>)}
+    {event && !pinnedRole && location && <g className="map-event-location" data-kind={event.kind} transform={`translate(${location[0]},${location[1]}) scale(${symbolScale})`} aria-hidden="true"><circle r="22"/></g>}
+    {markers.filter(marker => marker.shifted).map(({ profile, anchor, position }) => <path key={profile.id} className="unit-position-tether"
+      style={{ '--unit-color': `var(--role-${profile.role})` } as CSSProperties} d={lineThrough([anchor, position])} aria-hidden="true"/>)}
+    {markers.map(({ profile, agent, position: [x, y] }) => {
+      const Icon = roleIcons[profile.role];
+      const active = focusRole === profile.id;
+      const exchanging = profile.id === (packet?.sender_unit ?? packet?.sender) || profile.id === (packet?.receiver_unit ?? packet?.receiver);
+      const number = profile.id === profile.role ? undefined : profile.id.split('-')[1];
+      const aboard = profile.role === 'medical' && frame.groups.find(group => group.status === 'in_transit' &&
+        (agent.group_id === group.id || (agent.group_id === undefined && profile.id === 'medical')))?.size;
+      const label = aboard ? `${aboard} aboard` : profile.short;
+      const labelWidth = Math.max(34, label.length * 5.5 + 12);
+      return <g key={profile.id} className="map-agent" data-role={profile.role} data-unit={profile.id} data-focus={active}
+        style={{ '--unit-color': `var(--role-${profile.role})` } as CSSProperties} transform={`translate(${x.toFixed(2)},${y.toFixed(2)}) scale(${symbolScale})`}>
+        <g tabIndex={onAgent ? 0 : undefined} role={onAgent ? 'button' : undefined} aria-label={`${onAgent ? 'Follow ' : ''}${profile.name} at ${coordinate(agent.pos)}`} aria-pressed={onAgent ? pinnedRole === profile.id : undefined}
+          onClick={onAgent ? () => onAgent(profile.id) : undefined} onKeyDown={onAgent ? event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onAgent(profile.id); } } : undefined}>
+          {active && <circle r="18" className="unit-focus-ring"/>}
+          {exchanging && !active && <circle r="16.5" className="unit-exchange-ring"/>}
+          <circle r="13.3" className="unit-token"/>
+          <Icon x={-7.3} y={-7.3} size={14.6} strokeWidth={2}/>
+          {number && <g className="crew-number" aria-hidden="true"><circle cx="10" cy="-10" r="5.2"/><text x="10" y="-7.8">{number}</text></g>}
           <title>{profile.name} at {coordinate(agent.pos)}, {agent.status}</title>
         </g>
-        {(peers < 2 || active) && <g pointerEvents="none" transform={`translate(${index % 2 ? 13 : -56},10)`}><rect width="43" height="15" rx="3" fill="var(--map-marker)" stroke={color} strokeOpacity=".45"/><text x="21.5" y="10.7" className="map-id" fill={color} textAnchor="middle">{profile.code}</text></g>}
+        {(active || (!focusRole && aboard)) && <g className="unit-label" pointerEvents="none" transform={`translate(${-labelWidth / 2},-33)`}>
+          <rect width={labelWidth} height="17" rx="4"/><text x={labelWidth / 2} y="11.7" textAnchor="middle">{label}</text>
+        </g>}
       </g>;
     })}
-    {layers && (focus ? <Callout key={focus.profile.id} anchor={focus.position} viewport={viewport} profile={focus.profile} status={focus.agent.status} current={focus.agent.pos} run={run} onClear={onClear}/> : packet && eventAnchor && <Callout key={packet.id} anchor={eventAnchor} viewport={viewport} packet={packet} run={run} onClear={onClear}/>)}
   </g>;
 }
 
-export function CityMap({ district, ...props }: Omit<MotionProps, 'map' | 'viewport' | 'layers'> & { district: Scenario }) {
-  const [zoom, setZoom] = useState(1);
+const MapKnowledge = memo(function MapKnowledge({ map, knowledge, frame, scale }: { map: DistrictMap; knowledge: AgentKnowledge; frame: Frame; scale: number }) {
+  const scout = knowledge.role === 'scout' && frame.agents.scout;
+  const origin = scout && junction(map, scout.pos);
+  return <g className="map-knowledge" aria-hidden="true">
+    {origin && Object.entries(map.scanMeters).map(([kind, range]) => <circle key={kind} className="scout-range" data-inner={kind === 'closures'}
+      cx={origin[0]} cy={origin[1]} r={range / map.metersPerUnit}/>)}
+    {knowledge.locations.map(({ position, label, kind }, index) => {
+      const [x, y] = junction(map, position);
+      return <g key={`${cellKey(position)}-${kind}`} className="knowledge-point" data-kind={kind} transform={`translate(${x},${y}) scale(${scale})`}>
+        <path d="M0 -6 6 0 0 6 -6 0Z"/><text x="9" y={index % 2 ? '-8' : '12'}>{label}</text>
+      </g>;
+    })}
+  </g>;
+});
+
+type CityMapProps = Omit<MotionProps, 'map' | 'symbolScale' | 'showEnvironment'> & {
+  district: Scenario; playing: boolean; knowledge?: AgentKnowledge; tracePlaces?: Pos[]; compact?: boolean;
+  onClear?: () => void; onEvent?: (event: MissionEvent) => void;
+  onOriginChange?: (origin: Pos | null) => void; originDisabled?: boolean;
+};
+
+const mapArrows: Record<string, Pos> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+export function CityMap({ district, playing, knowledge, tracePlaces, compact, onOriginChange, originDisabled, ...props }: CityMapProps) {
+  const { map } = district;
+  const svg = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ id: number; screen: Pos; center: Pos } | null>(null);
+  const [size, setSize] = useState({ width: map.width, height: map.height });
+  const [mapView, setMapView] = useState<MapCamera>();
+  const [panning, setPanning] = useState(false);
   const [layers, setLayers] = useState(true);
-  const width = mapWidth / zoom;
-  const height = mapHeight / zoom;
-  const viewport = { x: (mapWidth - width) / 2, y: (mapHeight - height) / 2, width, height };
-  return <div className="map-display">
-    <svg className="city-map" viewBox={`${viewport.x} ${viewport.y} ${width} ${height}`} aria-label={`${district.name} street map`} role="group">
-      <defs>
-        <pattern id="map-paper" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".5" fill="var(--map-edge)" opacity=".37"/></pattern>
-        <radialGradient id="fire-spread"><stop offset="0" stopColor="var(--heat)" stopOpacity=".42"/><stop offset=".68" stopColor="var(--heat)" stopOpacity=".15"/><stop offset="1" stopColor="var(--heat)" stopOpacity="0"/></radialGradient>
-        <marker id="exchange-arrow" viewBox="0 0 6 6" markerWidth="4" markerHeight="4" refX="6" refY="3" orient="auto"><path d="M0 0 6 3 0 6Z" fill="var(--mint)"/></marker>
-      </defs>
-      <DistrictArtwork map={district.map} district={district.id}/>
-      {layers && <Environment map={district.map} frame={props.frame} previous={props.previous}/>}
-      <MovingOverlay {...props} map={district.map} viewport={viewport} layers={layers}/>
-    </svg>
-    <div className="map-compass" aria-label="North"><span>N</span><svg viewBox="0 0 22 26" fill="none" aria-hidden="true"><path d="m11 2 7 20-7-4-7 4Z" stroke="currentColor"/><path d="M11 2v16l-7 4Z" fill="currentColor" fillOpacity=".7"/></svg></div>
-    <div className="map-controls">
-      <button aria-label="Zoom in" title="Zoom in" disabled={zoom >= 1.8} onClick={() => setZoom(value => Math.min(1.8, value + .2))}><Plus size={15} aria-hidden="true"/></button>
-      <button aria-label="Zoom out" title="Zoom out" disabled={zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .2))}><Minus size={15} aria-hidden="true"/></button>
-      <button aria-label="Reset map zoom" title="Reset map zoom" onClick={() => setZoom(1)}><LocateFixed size={14} aria-hidden="true"/></button>
-      <button aria-label="Show environment layers" aria-pressed={layers} title="Toggle environment layers" onClick={() => setLayers(value => !value)}><Layers3 size={14} aria-hidden="true"/></button>
+  const [placing, setPlacing] = useState(false);
+  const [aim, setAim] = useState<Pos>();
+  const initial = props.run.frames[0];
+  const campus = map.labels.find(label => label.kind === 'university');
+  const response = useMemo(() => responseBounds(map, initial, campus?.point), [map, initial, campus]);
+  const camera: MapCamera = mapView ?? { zoom: 1, focus: 'overview' };
+  const { zoom, focus } = camera;
+  const viewport = mapViewport(map, camera, size, response, campus?.point);
+  const { x, y, width, height, unit } = viewport;
+  const center: Pos = [x + width / 2, y + height / 2];
+  const picking = placing && !!onOriginChange && !originDisabled && !knowledge;
+  const cursor = aim && aim[0] >= x && aim[0] <= x + width && aim[1] >= y && aim[1] <= y + height ? aim : center;
+  const origin = props.run.origin;
+  const markedOrigin = picking ? nearestJunction(map, cursor) : props.frame.tick === 0 && !knowledge ? origin : undefined;
+  const marker = markedOrigin ? junction(map, markedOrigin) : undefined;
+  const smallMap = compact || size.width < 540;
+  const symbolScale = unit * (smallMap ? .76 : 1);
+  const showDispatch = !compact && !knowledge && !!props.frame.alerts;
+  const gutter = Math.max(0, -x / unit);
+  const rails = showDispatch && focus === 'overview' && gutter >= 159;
+  const call = !props.pinnedRole || props.pinnedRole === 'scout' ? scoutCall(props.frame) : undefined;
+  const callPoint = call && junction(map, call.pos);
+  const roles = knowledge ? props.roles.filter(role => role.id === knowledge.role) : props.roles;
+  const followed = props.pinnedRole && props.frame.agents[props.pinnedRole];
+  const profile = followed && roles.find(role => role.id === props.pinnedRole);
+  const focused = props.focusRole && unitRole(props.focusRole) === 'medical' ? props.frame.agents[props.focusRole] : undefined;
+  const medicalTarget = focused?.status === 'Transporting' ? focused.target : undefined;
+  const destination = layers && !knowledge && medicalTarget
+    ? props.frame.shelters.find(site => sameCell(site.pos, medicalTarget))?.pos : undefined;
+  useLayoutEffect(() => {
+    if (originDisabled || knowledge) setPlacing(false);
+  }, [originDisabled, knowledge]);
+
+  useLayoutEffect(() => {
+    if (!svg.current) return;
+    const measure = ({ width, height }: { width: number; height: number }) => {
+      if (width > 0 && height > 0) setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
+    };
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect));
+    measure(svg.current.getBoundingClientRect());
+    observer.observe(svg.current);
+    return () => observer.disconnect();
+  }, []);
+
+  function panTo(point: Pos) { setMapView({ ...camera, center: point }); }
+
+  function locationOnMap(element: SVGSVGElement, sx: number, sy: number): Pos | undefined {
+    const transform = element.getScreenCTM();
+    if (!transform) return;
+    const point = new DOMPoint(sx, sy).matrixTransform(transform.inverse());
+    if (point.x >= 0 && point.y >= 0 && point.x <= map.width && point.y <= map.height) return [point.x, point.y];
+  }
+
+  function finishPicking(point: Pos) {
+    setPlacing(false);
+    setAim(undefined);
+    onOriginChange?.(point);
+  }
+
+  function beginPan(event: PointerEvent<SVGSVGElement>) {
+    if (picking || compact || event.button !== 0 || !event.isPrimary || (event.target as Element).closest('[role="button"], .shelter-landmark')) return;
+    drag.current = { id: event.pointerId, screen: [event.clientX, event.clientY], center };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function movePan(event: PointerEvent<SVGSVGElement>) {
+    if (picking) {
+      const position = locationOnMap(event.currentTarget, event.clientX, event.clientY);
+      if (position) setAim(position);
+      return;
+    }
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    const dx = (start.screen[0] - event.clientX) * unit;
+    const dy = (start.screen[1] - event.clientY) * unit;
+    if (!panning && Math.hypot(dx, dy) < 4 * unit) return;
+    setPanning(true);
+    panTo([start.center[0] + dx, start.center[1] + dy]);
+  }
+
+  function endPan() { drag.current = null; setPanning(false); }
+
+  return <div className="map-frame" data-dispatch-rails={rails}
+    style={rails ? { '--dispatch-width': `${Math.min(204, gutter - 24)}px` } as CSSProperties : undefined}>
+    <div className="map-stage-area">
+    <div className="map-display" data-map-view={knowledge ? 'agent' : 'city'} data-map-focus={focus}>
+      <svg ref={svg} className="city-map" viewBox={`${x} ${y} ${width} ${height}`} aria-label={`${district.name} street map`} role="group"
+        tabIndex={compact ? undefined : 0} aria-description={picking ? 'Click, or use the arrow keys and Enter to place the fire origin.' : compact ? undefined : 'Drag or use the arrow keys to pan.'}
+        data-pan={!compact} data-panning={panning} data-pick-origin={picking} onPointerDown={beginPan} onPointerMove={movePan} onLostPointerCapture={endPan}
+        onClick={event => {
+          if (!picking) return;
+          const point = locationOnMap(event.currentTarget, event.clientX, event.clientY);
+          if (point) finishPicking(nearestJunction(map, point));
+        }}
+        onKeyDown={event => {
+          if (event.target !== event.currentTarget || compact) return;
+          const offset = mapArrows[event.key];
+          if (!offset && !(picking && ['Escape', 'Enter', ' '].includes(event.key))) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (picking) {
+            if (event.key === 'Escape') setPlacing(false);
+            else if (offset) setAim([
+              Math.max(0, x, Math.min(map.width, x + width, cursor[0] + offset[0] * 24 * unit)),
+              Math.max(0, y, Math.min(map.height, y + height, cursor[1] + offset[1] * 24 * unit)),
+            ]);
+            else finishPicking(nearestJunction(map, cursor));
+          } else if (offset) panTo([center[0] + offset[0] * width * .13, center[1] + offset[1] * height * .13]);
+        }}>
+        <CityBackdrop map={map}/>
+        {focus !== 'campus' && <rect className="city-basemap-wash" width={map.width} height={map.height} aria-hidden="true"/>}
+        <DistrictLabels map={map} scale={symbolScale} top={y} detailed={focus === 'campus' && !smallMap}/>
+        {layers && (knowledge ? <MapKnowledge map={district.map} knowledge={knowledge} frame={props.frame} scale={symbolScale}/> : <>
+          {!picking && <FireLayer map={district.map} fire={props.frame.fire} previous={props.previous?.fire} motion={props.motion} playing={playing}/>}
+          <Environment map={district.map} frame={props.frame} previous={props.previous} animate={!!props.motion} scale={symbolScale} destination={destination}/>
+          {!picking && call && callPoint && <g className="scout-call-target" key={call.id} data-call-kind={call.kind}
+            transform={`translate(${callPoint.join(',')}) scale(${symbolScale})`} aria-hidden="true">
+            <path d="M-19 -12v-7h7m24 0h7v7m0 24v7h-7m-24 0h-7v-7"/>
+            {playing && <circle className="scout-call-ripple" r="18"/>}
+          </g>}
+          {tracePlaces?.map(point => {
+            const [x, y] = junction(district.map, point);
+            return <g className="map-trace-place" key={cellKey(point)} transform={`translate(${x},${y}) scale(${symbolScale})`} aria-hidden="true"><circle r="22"/></g>;
+          })}
+        </>)}
+        <MovingOverlay {...props} roles={roles} map={district.map} symbolScale={symbolScale} showEnvironment={layers && !knowledge}
+          destination={destination} onAgent={picking ? undefined : props.onAgent}/>
+        {marker && markedOrigin && <g className="ignition-marker" data-origin={coordinate(markedOrigin)} transform={`translate(${marker.join(',')}) scale(${unit})`} aria-label={`Fire origin at ${coordinate(markedOrigin)}`} role="img">
+          <circle r="12"/><path d="M-16 0h7 M9 0h7 M0-16v7 M0 9v7"/><circle r="3" className="ignition-center"/>
+        </g>}
+      </svg>
+      <div className="map-compass" aria-label="North"><span>N</span><svg viewBox="0 0 22 26" fill="none" aria-hidden="true"><path d="m11 2 7 20-7-4-7 4Z" stroke="currentColor"/><path d="M11 2v16l-7 4Z" fill="currentColor" fillOpacity=".7"/></svg></div>
+      {!compact && <div className="map-places">
+        <button type="button" onClick={() => setMapView({ focus: 'response', zoom: 1 })} aria-pressed={focus === 'response'}><LocateFixed size={14} aria-hidden="true"/> Response area</button>
+        {campus && <button type="button" title={campus.name} onClick={() => setMapView({ focus: 'campus', zoom: 1 })} aria-pressed={focus === 'campus'}><GraduationCap size={15} aria-hidden="true"/> UCP</button>}
+        {onOriginChange && !knowledge && <button type="button" className="ignition-toggle" disabled={originDisabled} aria-pressed={picking}
+          onClick={() => { setPlacing(!picking); setAim(origin ? junction(map, origin) : undefined); if (!picking) svg.current?.focus({ preventScroll: true }); }}><Crosshair size={14} aria-hidden="true"/> Set fire origin</button>}
+      </div>}
+      {onOriginChange && !knowledge && (picking || origin && props.frame.tick === 0) && <div className="ignition-control">
+        <span role="status">{picking ? 'Select a map location for a new run.' : origin && `Fire origin at ${coordinate(origin)}`}</span>
+        {picking ? <button type="button" onClick={() => setPlacing(false)}>Cancel</button> : <button type="button" disabled={originDisabled} onClick={() => onOriginChange(null)}>Use default</button>}
+      </div>}
+      {!compact && <div className="map-controls">
+        <button aria-label="Zoom in" title="Zoom in" disabled={zoom >= 2.75} onClick={() => setMapView({ ...camera, center, zoom: zoom + .25 })}><Plus size={15} aria-hidden="true"/></button>
+        <button aria-label="Zoom out" title="Zoom out" disabled={zoom <= 1 && focus === 'overview'} onClick={() => setMapView(zoom <= 1 ? { focus: 'overview', zoom: 1 } : { ...camera, center, zoom: zoom - .25 })}><Minus size={15} aria-hidden="true"/></button>
+        <button aria-label="Reset map zoom" title="Reset map zoom" onClick={() => setMapView({ focus: 'overview', zoom: 1 })}><LocateFixed size={14} aria-hidden="true"/></button>
+        <button aria-label="Show environment layers" aria-pressed={layers} title="Toggle environment layers" onClick={() => setLayers(value => !value)}><Layers3 size={14} aria-hidden="true"/></button>
+      </div>}
     </div>
+    <div className="map-credit"><a href={map.license} target="_blank" rel="noreferrer">{map.source}</a>
+      <span aria-hidden="true"> · </span><a href="https://github.com/microsoft/GlobalMLBuildingFootprints" target="_blank" rel="noreferrer">Microsoft footprints</a></div>
+    {layers && !picking && focus !== 'campus' && (followed && profile ? <Callout key={profile.id} profile={profile} status={followed.status} current={followed.pos}
+      target={followed.target} run={props.run} onClear={props.onClear}/>
+      : props.event && <Callout key={props.event.id} event={props.event} run={props.run} onEvent={props.onEvent}/>)}
+    </div>
+    {showDispatch && <MapDispatch frame={props.frame} previous={props.previous} playing={playing}
+      onScout={props.onAgent ? () => props.onAgent?.('scout') : undefined}/>}
   </div>;
 }

@@ -1,0 +1,56 @@
+.presenter-shell { display: grid; gap: 11px; min-width: 0; }
+.presenter-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 9px 15px; }
+.presenter-identity, .presenter-tools { display: flex; align-items: center; gap: 9px; }
+.presenter-identity > svg { color: var(--mint); }
+.presenter-identity h1 { font: 700 19px/1.1 var(--display); }
+.presenter-identity span { color: var(--fog); font-size: 11px; }
+.presenter-tools { flex-wrap: wrap; }
+.presenter-source { padding: 3px 7px; border: 1px solid var(--border); border-radius: 5px; color: var(--mint); background: var(--accent-soft); font-size: 11px; font-weight: 650; white-space: nowrap; }
+.presenter-source[data-recording='true'] { color: var(--role-command); background: var(--secondary); }
+.presenter-wait { padding: 16px; }
+.presenter-wait .button { margin-top: 8px; }
+
+.ops-console.is-presenting { grid-template-areas: 'hud' 'error' 'chapters' 'stage' 'transport'; }
+.presenter-chapters { grid-area: chapters; padding: 7px 15px; border-bottom: 1px solid var(--border); background: var(--secondary); }
+.presenter-chapters ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 0; margin: 0; list-style: none; }
+.presenter-chapters button { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 36px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; color: var(--text); background: transparent; text-align: left; }
+.presenter-chapters button:disabled { opacity: 1; color: var(--muted); }
+.presenter-chapters button:hover:not(:disabled), .presenter-chapters button[aria-current='step'] { border-color: var(--border-strong); color: var(--mint); background: var(--accent-soft); }
+.presenter-chapters strong { line-height: 1.2; }
+.chapter-mark { display: grid; place-items: center; flex: 0 0 17px; height: 17px; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--mint); }
+.chapter-mark i { width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
+.presenter-chapters button[aria-current='step'] .chapter-mark { border-color: var(--mint); }
+.presenter-chapters button[aria-current='step'] i { background: var(--mint); }
+.presenter-chapters small { margin-left: auto; color: var(--muted); font: 600 11px/1 var(--mono); }
+
+.is-presenting .director-content { padding: 17px; }
+.presenter-narration { padding-block: 4px; }
+.presenter-caption > span { color: var(--event-color, var(--mint)); font-size: 12px; font-weight: 700; }
+.presenter-caption h3 { margin: 7px 0 8px; font: 700 29px/1.13 var(--display); text-wrap: pretty; }
+.presenter-caption p { max-width: 37ch; color: var(--fog); font-size: 15px; line-height: 1.48; }
+.presenter-caption .presenter-related { margin-top: 7px; color: var(--text); font-weight: 650; }
+.presenter-handoff { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 15px; color: var(--event-color, var(--mint)); }
+.presenter-handoff span { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 650; color: var(--text); }
+.presenter-trace { margin-top: 17px; }
+.presenter-evidence { padding-top: 11px; margin-top: 15px; border-top: 1px solid var(--border); color: var(--fog); font-size: 13px; }
+.presenter-evidence summary { width: fit-content; padding: 3px 0; color: var(--mint); font-weight: 650; cursor: pointer; }
+.presenter-evidence p { margin-top: 5px; }
+.presenter-evidence dl { margin-top: 7px; }
+.presenter-evidence dl > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 5px; margin-bottom: 3px; }
+.presenter-evidence dt { font-weight: 650; }
+.presenter-evidence .director-link { margin-top: 5px; }
+.is-presenting .unit-focus-ring, .is-presenting .unit-exchange-ring { stroke-width: 2.3; }
+.is-presenting .map-event-location circle { stroke-width: 2.4; }
+
+@media (max-width: 900px) {
+  .ops-console.is-presenting { grid-template-areas: 'hud' 'error' 'chapters' 'transport' 'map' 'director'; }
+}
+
+@media (max-width: 630px) {
+  .presenter-toolbar, .presenter-chapters { padding-inline: 10px; }
+  .presenter-tools { gap: 6px; }
+  .presenter-chapters ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .presenter-chapters button { padding-inline: 3px; font-size: 12px; }
+  .presenter-caption h3 { font-size: 24px; }
+  .presenter-caption p { font-size: 13px; }
+}

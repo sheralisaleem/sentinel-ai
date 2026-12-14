@@ -1,21 +1,25 @@
 import unittest
+from math import dist
+from random import Random
+from textwrap import dedent
 
 from fastapi.testclient import TestClient
 
 from server.api import app, live_runs, simulate
 from server.catalog import PROFILES, RELATIONSHIPS
-from server.districts import NETWORKS
-from server.world import ACTIVE, BASELINE_ROLES, Message
+from server.districts import NETWORKS, SCENARIO_ID, SPREAD_LINKS, artwork, point
+from server.policies import medical, scout, shelter
+from server.world import ACTIVE, BASELINE_ROLES, Message, World
 
 
 class SimulationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.world = simulate('ember', 47)
+        cls.world = simulate(SCENARIO_ID, 47)
         cls.client = TestClient(app)
 
     def test_seeded_replay_and_every_role_has_a_trace(self):
-        replay = simulate('ember', 47)
+        replay = simulate(SCENARIO_ID, 47)
         self.assertEqual(replay.frames, self.world.frames)
         self.assertEqual(replay.messages, self.world.messages)
         self.assertEqual(len(self.world.frames), 49)
@@ -50,6 +54,29 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(sum(site['occupancy'] for site in frame['shelters']), evacuees)
         self.assertGreater(evacuees, 0)
 
+    def test_response_covers_the_district_and_reaches_shaukat_khanum(self):
+        initial = self.world.frames[0]
+        deployment = [point(item['pos']) for kind in ('fire', 'shelters', 'groups') for item in initial[kind]]
+        xs, ys = zip(*deployment)
+        self.assertGreater(max(xs) - min(xs), artwork['width'] * .5)
+        self.assertGreater(max(ys) - min(ys), artwork['height'] * .4)
+        final = self.world.frames[-1]
+        self.assertTrue(all(group['seen'] for group in final['groups']))
+        hospital = next(site for site in final['shelters'] if site['id'] == 'Shaukat Khanum')
+        self.assertGreater(hospital['occupancy'], 0)
+        for site in initial['shelters']:
+            approaches = [road['kind'] for road in artwork['roads'] if site['pos'] in (tuple(road['a']), tuple(road['b']))]
+            self.assertIn('arterial', approaches, site['id'])
+            if site['id'] == hospital['id']:
+                self.assertEqual(set(approaches), {'arterial'})
+        boundary = next(area['outline'] for area in artwork['land'] if area['kind'] == 'hospital')
+        self.assertLess(min(dist(point(hospital['pos']), corner) for corner in boundary), 10)
+        arrivals = [trace for trace in self.world.traces if trace.agent == 'medical'
+                    and trace.action.startswith('Admit ') and hospital['id'] in trace.outcome]
+        self.assertTrue(arrivals)
+        for arrival in arrivals:
+            self.assertEqual(self.world.frames[arrival.tick]['agents']['medical']['pos'], hospital['pos'])
+
     def test_http_catalog_run_validation_and_paired_evaluation(self):
         self.assertEqual(self.client.get('/api/health').json(), {'status': 'ok'})
         self.assertEqual(len(self.client.get('/api/catalog').json()['roles']), 7)
@@ -62,9 +89,15 @@ class SimulationTests(unittest.TestCase):
         for roster in ('full', 'baseline'):
             actual = sum(row[roster]['evacuated'] for row in rows) / 2
             self.assertEqual(evaluation['means'][roster]['evacuated'], actual)
+        near_limit = self.client.get('/api/evaluate', params={'seed': 1000000, 'trials': 2}).json()
+        self.assertEqual([row['seed'] for row in near_limit['rows']], [999999, 1000000])
+        for row in near_limit['rows']:
+            for name, baseline in (('full', False), ('baseline', True)):
+                recording = self.client.get('/api/run', params={'seed': row['seed'], 'baseline': baseline}).json()
+                self.assertEqual(row[name]['evacuated'], recording['frames'][-1]['metrics']['evacuated'])
 
     def test_live_ticks_match_recording_and_retry_is_idempotent(self):
-        created = self.client.post('/api/sessions', json={'scenario': 'ember', 'seed': 47})
+        created = self.client.post('/api/sessions', json={'scenario': SCENARIO_ID, 'seed': 47})
         self.assertEqual(created.status_code, 201)
         starting = created.json()
         self.assertEqual(starting['frame']['tick'], 0)
@@ -80,31 +113,195 @@ class SimulationTests(unittest.TestCase):
             if tick == 1:
                 self.assertEqual(self.client.post(url, json={'tick': tick}).json(), update)
 
-    def test_ground_units_use_distinct_roads_and_harbor_bridges(self):
-        signatures = []
-        for district, (network, artwork) in NETWORKS.items():
-            signatures.append({frozenset((road['a'], road['b'])) for road in artwork['roads']})
-            columns = artwork['columns']
-            for road in artwork['roads']:
-                a, b = road['a'], road['b']
-                p, q = (artwork['points'][y * columns + x] for x, y in (a, b))
-                if a[0] == b[0]:
-                    self.assertEqual(p[0], q[0])
-                if a[1] == b[1]:
-                    self.assertEqual(p[1], q[1])
-            snapshot = simulate(district, 47)
-            for before, after in zip(snapshot.frames, snapshot.frames[1:]):
-                for role, state in after['agents'].items():
-                    if role == 'scout':
-                        continue
-                    old_pos = before['agents'][role]['pos']
-                    if old_pos != state['pos']:
-                        self.assertIn(state['pos'], network[old_pos])
-        self.assertEqual(len({frozenset(signature) for signature in signatures}), 3)
-        harbor = NETWORKS['harbor'][1]
-        crossing = [road for road in harbor['roads'] if (road['a'][0] < 7) != (road['b'][0] < 7)]
-        self.assertEqual(len(crossing), 3)
-        self.assertTrue(all(road['kind'] == 'bridge' for road in crossing))
+    def test_configured_crews_work_in_parallel_and_replay_with_the_same_identity(self):
+        staffing = {'medical_units': 3, 'rescue_units': 3}
+        start = self.client.post('/api/sessions', json=staffing).json()
+        run = self.client.get('/api/run', params=staffing).json()
+        self.assertEqual(start['frame'], run['frames'][0])
+        roster = run['frames'][0]['agents']
+        self.assertEqual(len(roster), 11)
+        self.assertEqual(len({tuple(agent['pos']) for agent in roster.values()}), 11)
+        self.assertIn('medical-3', roster)
+        self.assertIn('rescue-3', roster)
+        update = self.client.post(f"/api/sessions/{start['session']}/tick", json={'tick': 1}).json()
+        self.assertEqual(update['frame'], run['frames'][1])
+        self.assertEqual({trace['unit'] or trace['agent'] for trace in update['traces']}, set(roster))
+        self.assertGreaterEqual(max(sum(group['status'] == 'in_transit' for group in frame['groups'])
+                                    for frame in run['frames']), 2)
+        for frame in run['frames']:
+            for role in ('medical', 'rescue'):
+                claims = [agent['group_id'] for unit, agent in frame['agents'].items()
+                          if unit.startswith(role) and agent['group_id']]
+                self.assertEqual(len(claims), len(set(claims)))
+            for site in frame['shelters']:
+                self.assertLessEqual(site['reserved'] + site['occupancy'], site['capacity'])
+        packets = run['messages']
+        self.assertTrue(any(packet['sender_unit'] for packet in packets))
+        self.assertTrue(any(packet['receiver_unit'] for packet in packets if packet['payload']['topic'] == 'capacity_reserved'))
+        self.assertEqual(self.client.post('/api/sessions', json={'rescue_units': 0}).status_code, 422)
+        self.assertEqual(self.client.get('/api/run', params={'medical_units': 4}).status_code, 422)
+        baseline = self.client.get('/api/run', params={**staffing, 'baseline': True}).json()
+        self.assertEqual(set(baseline['frames'][0]['agents']), BASELINE_ROLES)
+
+    def test_custom_fire_origin_is_shared_by_live_runs_and_replays(self):
+        origin = self.world.frames[0]['agents']['scout']['pos']
+        query = ','.join(map(str, origin))
+        start = self.client.post('/api/sessions', json={'origin': origin})
+        self.assertEqual(start.status_code, 201)
+        session = start.json()
+        self.assertEqual([cell['pos'] for cell in session['frame']['fire']], [list(origin)])
+        self.assertEqual(session['frame']['metrics']['hazards'], 1)
+        repeat = self.client.get('/api/run', params={'origin': query}).json()
+        self.assertEqual(repeat['origin'], list(origin))
+        self.assertEqual(repeat['frames'][0], session['frame'])
+        update = self.client.post(f"/api/sessions/{session['session']}/tick", json={'tick': 1}).json()
+        self.assertEqual(update['frame'], repeat['frames'][1])
+        self.assertEqual(self.client.get('/api/run').json()['frames'][0]['metrics']['hazards'], 4)
+        baseline = self.client.get('/api/run', params={'origin': query, 'baseline': True}).json()
+        self.assertEqual(baseline['frames'][0]['fire'], repeat['frames'][0]['fire'])
+        evaluation = self.client.get('/api/evaluate', params={'origin': query, 'trials': 2}).json()
+        self.assertEqual(evaluation['origin'], list(origin))
+        for roster, recording in [('full', repeat), ('baseline', baseline)]:
+            self.assertEqual(evaluation['rows'][0][roster]['hazards'], recording['frames'][-1]['metrics']['hazards'])
+        self.assertEqual(self.client.post('/api/sessions', json={'origin': [-1, 500]}).status_code, 422)
+        self.assertEqual(self.client.get('/api/run', params={'origin': '999,999'}).status_code, 422)
+        self.assertEqual(self.client.get('/api/run', params={'origin': 'invalid'}).status_code, 422)
+
+    def test_selected_fire_spreads_through_existing_patches(self):
+        origin = (14, 14)
+        run = simulate(SCENARIO_ID, 47, baseline=True, origin=origin)
+        self.assertEqual([patch['pos'] for patch in run.frames[0]['fire']], [origin])
+        new_patches = []
+        for previous, frame in zip(run.frames, run.frames[1:]):
+            burning = {patch['pos'] for patch in previous['fire']}
+            added = [patch for patch in frame['fire'] if patch['pos'] not in burning]
+            self.assertLessEqual(len(added), 1)
+            for patch in added:
+                source = patch['source']
+                self.assertIn(source, burning)
+                self.assertIn(patch['pos'], {*SPREAD_LINKS[source], *run.roads[source]})
+            new_patches.extend(added)
+        self.assertEqual(new_patches[0]['source'], origin)
+        self.assertTrue(any(patch['source'] != origin for patch in new_patches))
+        self.assertGreater(len(run.frames[12]['fire']), 2)
+        cleared = World(SCENARIO_ID, 47, False, origin)
+        cleared.fire.clear()
+        cleared.advance_hazard()
+        self.assertFalse(cleared.fire)
+
+    def test_random_incidents_receive_a_local_scout_and_ground_response(self):
+        network, _ = NETWORKS[SCENARIO_ID]
+        rng = Random(223901)
+        for col, row in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            candidates = [pos for pos in sorted(network) if
+                          int(point(pos)[0] * 2 / artwork['width']) == col and
+                          int(point(pos)[1] * 2 / artwork['height']) == row]
+            origin = rng.choice(candidates)
+            with self.subTest(origin=origin):
+                run = simulate(SCENARIO_ID, rng.randrange(1_000_001), origin=origin)
+                deployed = [agent['pos'] for agent in run.frames[0]['agents'].values()]
+                self.assertNotIn(origin, deployed)
+                self.assertEqual(len(set(deployed)), len(ACTIVE))
+                self.assertEqual(run.frames[1]['agents']['scout']['target'], origin)
+                self.assertTrue(any(trace.agent == 'scout' and trace.tick == 1 and trace.action == 'Investigate fire alert' for trace in run.traces))
+                report = next(message for message in run.messages if message.sender == 'scout'
+                              and message.payload.location == origin and message.payload.topic in {'fire_sighting', 'road_blocked'})
+                dispatch = next(message for message in run.messages if message.payload.topic == 'suppress_fire' and message.payload.location == origin)
+                self.assertEqual(dispatch.correlation_id, report.id)
+                self.assertLessEqual(dispatch.tick, 3)
+                self.assertTrue(any(frame['agents']['fire']['status'] == 'Suppressing' for frame in run.frames[1:9]))
+                self.assertNotIn(origin, run.fire)
+
+    def test_scout_uses_simulated_calls_and_holds_when_the_queue_is_empty(self):
+        world = World(SCENARIO_ID, 47, False)
+        world.fire.clear()
+        world.calls.clear()
+        initial = world.agents['scout'].pos
+        scout(world)
+        self.assertEqual(world.agents['scout'].pos, initial)
+        self.assertIsNone(world.agents['scout'].target)
+        self.assertEqual(world.traces[-1].action, 'Hold position')
+
+        world.tick = 1
+        closure = max(world.roads, key=lambda pos: len(world.path(initial, pos, airborne=True)))
+        world.fire[closure] = .9
+        scout(world)
+        self.assertEqual(world.agents['scout'].target, closure)
+        self.assertEqual(world.traces[-1].action, 'Investigate road closure alert')
+
+        world.tick = 2
+        scout(world)
+        group = world.groups['C-01']
+        self.assertEqual(world.agents['scout'].target, group.pos)
+        self.assertEqual(world.traces[-1].action, 'Investigate civilian alert')
+        for _ in range(20):
+            if group.seen:
+                break
+            scout(world)
+        self.assertTrue(group.seen)
+        self.assertEqual(world.calls[group.id].status, 'confirmed')
+        self.assertTrue(any(message.payload.group_id == group.id and message.payload.topic == 'civilian_sighting'
+                            for message in world.messages))
+        world.fire.clear()
+        scout(world)
+        self.assertEqual(next(call.status for call in world.calls.values() if call.kind == 'closure'), 'clear')
+        self.assertIsNone(world.agents['scout'].target)
+
+    def test_medical_rebooks_when_an_assigned_shelter_route_closes(self):
+        world = World(SCENARIO_ID, 47, False)
+        group = world.groups['C-01']
+        group.status = 'in_transit'
+        world.agents['medical'].group_id = group.id
+        destination = 'Shaukat Khanum'
+        first = world.sites[destination]
+        first.reserved[group.id] = group.size
+        world.fire = {first.pos: .9}
+        pickup = world.send('medical', 'shelter', 'query', 'Check places', 'capacity_check', group_id=group.id,
+                            people=group.size, location=world.agents['medical'].pos)
+        world.queries.add(pickup.id)
+        world.send('shelter', 'medical', 'inform', 'Places reserved', 'capacity_reserved', reply=pickup,
+                   group_id=group.id, site_id=destination, location=first.pos)
+        medical(world)
+        rebook = world.messages[-1]
+        self.assertEqual(rebook.payload.reason, 'Reserved route blocked')
+        self.assertNotEqual(rebook.correlation_id, pickup.id)
+        shelter(world)
+        self.assertNotIn(group.id, first.reserved)
+        replacement = world.messages[-1]
+        self.assertEqual(replacement.payload.topic, 'capacity_reserved')
+        self.assertNotEqual(replacement.payload.site_id, destination)
+        self.assertEqual(replacement.correlation_id, rebook.id)
+        medical(world)
+        self.assertEqual(world.agents['medical'].target, replacement.payload.location)
+
+    def test_johar_town_is_the_active_map_and_ground_units_follow_its_roads(self):
+        self.assertEqual([item['id'] for item in self.client.get('/api/catalog').json()['scenarios']], [SCENARIO_ID])
+        for retired in ('crosswind', 'harbor', 'ember'):
+            self.assertEqual(self.client.post('/api/sessions', json={'scenario': retired, 'seed': 47}).status_code, 422)
+        network, artwork = NETWORKS[SCENARIO_ID]
+        self.assertIn('OpenStreetMap', artwork['source'])
+        campus = next(label for label in artwork['labels'] if label['kind'] == 'university')
+        self.assertEqual(campus['name'], 'University of Central Punjab')
+        self.assertTrue(any(area['kind'] == 'university' for area in artwork['land']))
+        west, south, east, north = artwork['bounds']
+        x, y = campus['point']
+        self.assertAlmostEqual(west + x * (east - west) / artwork['width'], 74.268, places=3)
+        self.assertAlmostEqual(north - y * (north - south) / artwork['height'], 31.447, places=3)
+        columns = artwork['columns']
+        for road in artwork['roads']:
+            a, b = road['a'], road['b']
+            p, q = (artwork['points'][y * columns + x] for x, y in (a, b))
+            self.assertEqual(road['path'][0], p)
+            self.assertEqual(road['path'][-1], q)
+        for before, after in zip(self.world.frames, self.world.frames[1:]):
+            for role, state in after['agents'].items():
+                old_pos = before['agents'][role]['pos']
+                if role == 'scout' or old_pos == state['pos']:
+                    continue
+                self.assertIn(state['pos'], network[old_pos])
+                self.assertEqual(state['route'][0], state['pos'])
+                for current, following in zip(state['route'], state['route'][1:]):
+                    self.assertIn(following, network[current])
 
     def test_agent_reference_covers_roles_and_protocol_without_starting_a_run(self):
         existing_runs = set(live_runs)
@@ -114,11 +311,21 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(set(live_runs), existing_runs)
         self.assertEqual({entry['id'] for entry in directory['agents']}, {profile.id for profile in PROFILES})
         for entry in directory['agents']:
+            self.assertTrue(entry['deployment'])
             self.assertEqual(entry['baseline'], entry['id'] in BASELINE_ROLES)
             self.assertEqual(entry['schedule_order'], ACTIVE.index(entry['id']) + 1)
             source = entry['implementation']
-            self.assertIn(f"def {entry['id']}(world: World):", source['source'])
+            self.assertIn(f"def {entry['id']}(world: World", source['source'])
             self.assertGreater(source['first_line'], 0)
+            self.assertGreaterEqual(len(entry['decision_flow']), 3)
+            self.assertEqual([action['name'] for action in entry['actions']], entry['tools'])
+            for action in entry['actions']:
+                self.assertTrue(action['description'].endswith('.'))
+                offset = action['first_line'] - source['first_line']
+                lines = action['source'].splitlines()
+                excerpt = source['source'].splitlines()[offset:offset + len(lines)]
+                self.assertGreater(len(lines), 1)
+                self.assertEqual(action['source'], dedent('\n'.join(excerpt)).rstrip())
         messages = [Message.model_validate(message) for message in directory['messages']]
         self.assertEqual({(message.sender, message.receiver, message.type) for message in messages},
                          {(sender, receiver, type) for sender, receiver, type, _ in RELATIONSHIPS})

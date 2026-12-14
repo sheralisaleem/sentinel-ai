@@ -2,7 +2,8 @@
 
 import { Activity, ArrowDownToLine, BarChart3, BookOpen, FlaskConical, GitCompareArrows, Network, Play, Route, ScrollText } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
-import { api, type Evaluation, type EvaluationMetric } from './model';
+import { api, coordinate, setupQuery, type Evaluation, type EvaluationMetric } from './model';
+import { PairedReplay } from './paired-replay';
 import { useSimulation } from './simulation';
 import { Empty, SectionTitle } from './ui';
 
@@ -14,7 +15,7 @@ const measures = [
 ] as const;
 
 export function EvaluationView() {
-  const { catalog, scenario, seed } = useSimulation();
+  const { catalog, scenario, seed, origin, staffing } = useSimulation();
   const [draft, setDraft] = useState(8);
   const [request, setRequest] = useState({ count: 8, revision: 0 });
   const [data, setData] = useState<Evaluation>();
@@ -26,16 +27,17 @@ export function EvaluationView() {
     const controller = new AbortController();
     setBusy(true);
     setError('');
-    api<Evaluation>(`evaluate?scenario=${scenario}&seed=${seed}&trials=${request.count}`, controller.signal)
-      .then(result => { setData(result); setBusy(false); })
+    api<Evaluation>(`evaluate?${setupQuery({ scenario, seed, origin, ...staffing })}&trials=${request.count}`, controller.signal)
+      .then(result => { if (!controller.signal.aborted) { setData(result); setBusy(false); } })
       .catch(err => { if (!controller.signal.aborted) { setError(err.message); setBusy(false); } });
     return () => controller.abort();
-  }, [scenario, seed, request]);
+  }, [scenario, seed, origin, staffing, request]);
 
   function download() {
     if (!data) return;
-    const headers = ['scenario', 'seed', 'roster', ...measures.map(item => item.key)];
-    const rows = data.rows.flatMap(row => (['full', 'baseline'] as const).map(roster => [data.scenario, row.seed, roster, ...measures.map(item => row[roster][item.key])].join(',')));
+    const headers = ['scenario', 'seed', 'fire_origin', 'roster', 'medical_units', 'rescue_units', ...measures.map(item => item.key)];
+    const location = data.origin ? coordinate(data.origin) : 'default';
+    const rows = data.rows.flatMap(row => (['full', 'baseline'] as const).map(roster => [data.scenario, row.seed, location, roster, roster === 'full' ? data.medical_units ?? 1 : 1, roster === 'full' ? data.rescue_units ?? 1 : 0, ...measures.map(item => row[roster][item.key])].join(',')));
     const url = URL.createObjectURL(new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv' }));
     const link = document.createElement('a');
     link.href = url;
@@ -46,6 +48,10 @@ export function EvaluationView() {
 
   const current = measures.find(item => item.key === metric)!;
   const max = data ? Math.max(1, ...data.rows.flatMap(row => [row.full[metric], row.baseline[metric]])) : 1;
+  const district = catalog?.scenarios.find(item => item.id === scenario);
+  const differences = data?.rows.map(row => row.full[metric] - row.baseline[metric]) ?? [];
+  const higher = differences.filter(delta => delta > 0).length;
+  const equal = differences.filter(delta => delta === 0).length;
 
   return <>
     <h1 className="sr-only">Evaluation</h1>
@@ -55,11 +61,13 @@ export function EvaluationView() {
     {error && <div className="error glass" role="alert">{error}</div>}
     {!data && !error && <section className="glass"><Empty>Computing paired runs.</Empty></section>}
     {data && <div aria-busy={busy} className={busy ? 'view-busy' : ''}>
+      {district && catalog && <PairedReplay key={`${data.scenario}:${data.rows.at(0)?.seed}:${data.trials}:${data.origin?.join(',')}:${data.medical_units}:${data.rescue_units}`} data={data} district={district} roles={catalog.roles}/>}
       <dl className="mission-readings evaluation-readings" aria-label="Mean results across paired trials">{measures.map(item => <div key={item.key}><dt>{item.label}</dt><dd>{data.means.full[item.key]} <span>vs {data.means.baseline[item.key]} baseline</span></dd></div>)}</dl>
       <div className="evaluation-grid">
         <section className="glass comparison">
           <SectionTitle icon={BarChart3} action={<label className="select-field"><span className="sr-only">Comparison metric</span><select value={metric} onChange={event => setMetric(event.target.value as EvaluationMetric)}>{measures.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}>Results by seed</SectionTitle>
-          <div className="chart-legend"><span><i/>Full roster</span><span><i/>Three-role baseline</span><small>{current.info}</small></div>
+          <div className="chart-legend"><span><i/>Full roster · {data.rescue_units ?? 1} Rescue · {data.medical_units ?? 1} Medical</span><span><i/>Three-role baseline</span><small>{current.info}</small></div>
+          <p className="pair-summary">Across {differences.length} matched seeds, the full roster was higher in {higher}, lower in {differences.length - higher - equal}, and tied in {equal}.</p>
           <div className="bar-chart" aria-label={`Comparison of ${current.label} by seed`}>{data.rows.map(row => <div className="bar-pair" key={row.seed}><span className="mono muted">{row.seed}</span><div className="bar-pair-track">
             {(['full', 'baseline'] as const).map(roster => <div key={roster} className={`chart-bar ${roster}`} style={{ '--ratio': `${row[roster][metric] / max * 100}%` } as CSSProperties}><i/><span>{row[roster][metric]}</span></div>)}</div></div>)}</div>
         </section>
@@ -69,7 +77,7 @@ export function EvaluationView() {
     <section className="glass course-panel">
       <SectionTitle icon={BookOpen}>Agent-based modeling reference</SectionTitle>
       <div className="course-grid">
-        <div><Route size={19}/><h3>Environment</h3><p>Each district has its own street network, two finite shelters, and stochastic fire. Closures can force detours or disconnect ground routes.</p></div>
+        <div><Route size={19}/><h3>Environment</h3><p>The Johar Town exercise uses mapped roads, shelters with limited capacity, and stochastic fire. Closures can force detours or disconnect ground routes.</p></div>
         <div><Activity size={19}/><h3>Scheduling</h3><p>LangGraph advances fire, then executes {catalog?.scheduler.map(role => catalog.roles.find(item => item.id === role)?.short).join(' → ')}. Each tick ends with a recorded snapshot.</p></div>
         <div><Network size={19}/><h3>Coordination</h3><p>Structured speech acts model dispatch, negotiation, and handoff. Correlation IDs connect requests and replies.</p></div>
         <div><ScrollText size={19}/><h3>Emergence and measurement</h3><p>Local routing, water deliveries, and shelter reservations combine to affect system-wide evacuation and hazard exposure. Repeat seeded runs to compare outcomes.</p></div>
