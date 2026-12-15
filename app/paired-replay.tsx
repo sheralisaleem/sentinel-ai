@@ -14,9 +14,9 @@ function ReplayPair({ pair, district, roles }: { pair: Pair; district: Scenario;
   const [tick, setTick] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [motion, setMotion] = useState<MotionWindow>();
-  const total = Math.min(pair.full.frames.length, pair.baseline.frames.length) - 1;
+  const total = Math.max(pair.full.frames.length, pair.baseline.frames.length) - 1;
   const duration = 850;
-  const divergence = pair.full.frames.find((frame, index) => index <= total &&
+  const divergence = pair.full.frames.find((frame, index) => index < pair.baseline.frames.length &&
     (frame.metrics.evacuated !== pair.baseline.frames[index].metrics.evacuated || frame.metrics.hazards !== pair.baseline.frames[index].metrics.hazards));
 
   useEffect(() => {
@@ -53,9 +53,9 @@ function ReplayPair({ pair, district, roles }: { pair: Pair; district: Scenario;
     {divergence && <div className="pair-divergence"><button className="button" type="button" onClick={() => seek(divergence.tick)}>First outcome difference · Tick {tickLabel(divergence.tick)}</button></div>}
     <div className="pair-maps">{(['full', 'baseline'] as const).map(roster => {
       const run = pair[roster];
-      const frame = run.frames[tick];
+      const frame = run.frames[tick] ?? run.frames.at(-1)!;
       return <section key={roster} className={`pair-map ${roster}`} aria-label={roster === 'full' ? 'Full roster replay' : 'Baseline replay'}>
-        <header><h3>{roster === 'full' ? 'Full roster' : 'Baseline'}</h3><span>{frame.metrics.evacuated} evacuated <i/> {frame.metrics.hazards} active fires</span></header>
+        <header><h3>{roster === 'full' ? 'Full roster' : 'Baseline'}</h3><span>{frame.end && `Ended at ${frame.tick} · `}{frame.metrics.evacuated} evacuated <i/> {frame.metrics.hazards} active fires</span></header>
         <CityMap district={district} frame={frame} previous={run.frames[tick - 1]} roles={unitProfiles(roles, run.frames[0])} motion={motion} playing={playing} run={run} compact/>
       </section>;
     })}</div>
@@ -73,13 +73,13 @@ export function PairedReplay({ data, district, roles }: { data: Evaluation; dist
     const controller = new AbortController();
     setError('');
     setPair(undefined);
-    const setup = { scenario: data.scenario, seed, origin: data.origin };
+    const setup = { scenario: data.scenario, seed, max_ticks: data.max_ticks, origin: data.origin };
     const full = setupQuery({ ...setup, medical_units: data.medical_units, rescue_units: data.rescue_units });
     Promise.all([api<Run>(`run?${full}`, controller.signal), api<Run>(`run?${setupQuery(setup)}&baseline=true`, controller.signal)])
       .then(([full, baseline]) => { if (!controller.signal.aborted) setPair({ full, baseline }); })
       .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load recordings.'); });
     return () => controller.abort();
-  }, [data.scenario, data.origin, data.medical_units, data.rescue_units, seed, retry]);
+  }, [data.max_ticks, data.scenario, data.origin, data.medical_units, data.rescue_units, seed, retry]);
 
   return <section className="glass paired-replay" aria-label="Paired replay">
     <SectionTitle icon={GitCompareArrows} action={<label className="select-field">Seed <select aria-label="Comparison seed" value={seed}

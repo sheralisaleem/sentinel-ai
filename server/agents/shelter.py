@@ -11,7 +11,7 @@ def shelter(world: World):
         group = world.groups[payload.group_id]
         for site in world.sites.values():
             site.reserved.pop(group.id, None)
-        candidates = [(id, len(path)) for id, site in world.sites.items() if site.available >= group.size
+        candidates = [(id, len(path) + 2 * sum(pos in world.fire for pos in path)) for id, site in world.sites.items() if site.available >= group.size
                       and (path := world.path(payload.location, site.pos))]
         if candidates:
             id, _ = min(candidates, key=lambda item: item[1])
@@ -30,5 +30,5 @@ def shelter(world: World):
             sent.append(world.send(role, request.sender_unit or request.sender, 'confirm', f'{group.id} admitted', 'admission_confirmed',
                                    reply=request, group_id=group.id, people=group.size, location=group.pos).id)
             world.admissions.add(group.id)
-    world.trace(role, 'Managing capacity', observed, 'Reserve the nearest reachable site with space for the full group.',
+    world.trace(role, 'Managing capacity', observed, 'Reserve the reachable site with the lowest travel and fire cost with space for the full group.',
                 'Respond to transport' if sent else 'Track reservations', f'{len(sent)} responses sent.', sent)

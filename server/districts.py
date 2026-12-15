@@ -44,7 +44,7 @@ def nearest_road(x, y, excluded=(), *, candidates=cells):
 
 
 # Exercise anchors use projected map coordinates.
-_groups = tuple(nearest_road(*location) for location in ((562, 533), (606, 528), (831, 312), (243, 263), (425, 589), (725, 500)))
+_groups = tuple(nearest_road(*location, candidates=arterial_cells) for location in ((562, 533), (606, 528), (831, 312), (243, 263), (425, 589), (725, 500)))
 # Roadside intake points along Sher Ali Road, Firdousi Avenue by the hospital, and the east arterial.
 _sites = (
     ('West Relief Point', nearest_road(182, 305, candidates=arterial_cells), 10),
@@ -96,6 +96,19 @@ artwork['scanMeters'] = {'civilians': CIVILIAN_SCAN, 'closures': CLOSURE_SCAN}
 NETWORKS = {SCENARIO_ID: ({cell: tuple(sorted(neighbors)) for cell, neighbors in _ground.items()}, artwork)}
 
 
+def group_positions(district: District, origin: Pos | None):
+    positions = district.groups
+    if origin is None:
+        return positions
+    closest = min(positions, key=lambda pos: distance(pos, origin))
+    # Preserve every anchor when a group is already within the local fire radius.
+    if closest != origin and distance(closest, origin) <= 120:
+        return positions
+    reserved = {origin, *(site[1] for site in district.shelters), *(pos for pos in positions if pos != closest)}
+    nearby = nearest_road(*point(origin), excluded=reserved, candidates=arterial_cells)
+    return tuple(nearby if pos == closest else pos for pos in positions)
+
+
 @lru_cache(maxsize=128)
 def incident_deployment(scenario: str, origin: Pos):
     district = SCENARIOS[scenario]
@@ -118,7 +131,7 @@ def incident_deployment(scenario: str, origin: Pos):
     while corridor[-1] != origin:
         corridor.append(parents[corridor[-1]])
     corridor.reverse()
-    reserved = {origin, *shelters, *district.groups}
+    reserved = {origin, *shelters, *group_positions(district, origin)}
 
     def stage(steps, near):
         position = min((pos for pos in distances if pos not in reserved),

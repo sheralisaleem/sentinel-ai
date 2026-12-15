@@ -23,12 +23,11 @@ def rescue(world: World, role: str = 'rescue'):
         return world.trace(role, 'On standby', observed, 'Let a closer available crew take the assignment.',
                            'Hold position', 'Available to take the next assignment.')
     position = agent.pos
-    prefer_nearby = world.origin is not None or world.rescue_units > 1
-    preferred = max(available, key=lambda g: (g.severity, -len(world.path(position, g.pos)) if prefer_nearby else 0))
+    preferred = max(available, key=lambda g: (g.severity, -len(world.path(position, g.pos))))
     group = next((g for g in reachable if g.id == agent.group_id), preferred)
-    if world.origin is not None and preferred.id != group.id:
+    if preferred.id != group.id and preferred.severity >= group.severity:
         saving = len(world.path(position, group.pos)) - len(world.path(position, preferred.pos))
-        if saving >= (3 if preferred.severity == group.severity else 1):
+        if saving >= (5 if preferred.severity == group.severity else 1):
             group = preferred
     agent.group_id = group.id
     observed.append(f'{group.id} severity {group.severity}, location {cell(group.pos)}')

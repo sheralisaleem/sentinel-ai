@@ -8,8 +8,8 @@ import { useSimulation } from './simulation';
 import { Empty, SectionTitle } from './ui';
 
 const measures = [
-  { key: 'evacuated', label: 'Civilians evacuated', info: 'People admitted to safety by tick 48.' },
-  { key: 'exposure', label: 'Hazard cell-ticks', info: 'Sum of active hazard cells over 48 ticks.' },
+  { key: 'evacuated', label: 'Civilians evacuated', info: 'People at shelter when each run ends.' },
+  { key: 'exposure', label: 'Hazard cell-ticks', info: 'Sum of fire sites over each run. Longer runs accumulate more exposure.' },
   { key: 'messages', label: 'Messages exchanged', info: 'Typed packets sent during the run.' },
   { key: 'reopened', label: 'Road cells reopened', info: 'Unique closures removed by suppression.' },
 ] as const;
@@ -20,6 +20,7 @@ export function EvaluationView() {
   const [request, setRequest] = useState({ count: 8, revision: 0 });
   const [data, setData] = useState<Evaluation>();
   const [error, setError] = useState('');
+  const [progress,setProgress] = useState(0);
   const [busy, setBusy] = useState(true);
   const [metric, setMetric] = useState<EvaluationMetric>('evacuated');
 
@@ -27,17 +28,38 @@ export function EvaluationView() {
     const controller = new AbortController();
     setBusy(true);
     setError('');
-    api<Evaluation>(`evaluate?${setupQuery({ scenario, seed, origin, ...staffing })}&trials=${request.count}`, controller.signal)
-      .then(result => { if (!controller.signal.aborted) { setData(result); setBusy(false); } })
-      .catch(err => { if (!controller.signal.aborted) { setError(err.message); setBusy(false); } });
+    setProgress(0);
+    setData(undefined);
+    // One matched pair per request keeps longer trials cancellable between seeds.
+    async function collect() {
+      const rows: Evaluation['rows'] = [];
+      const first = Math.min(seed, 1_000_001 - request.count);
+      for (let i = 0; i < request.count; i++) {
+        const query = setupQuery({ scenario, seed: first+i, origin, ...staffing });
+        const pair = await api<Evaluation>(`evaluate?${query}&trials=1`, controller.signal);
+        if (controller.signal.aborted) return;
+        rows.push(pair.rows[0]);
+        setProgress(rows.length);
+        if (rows.length === request.count) {
+          for (const roster of ['full','baseline'] as const) {
+            for (const {key} of measures) {
+              pair.means[roster][key] = Number((rows.reduce((sum,row)=>sum+row[roster][key],0)/rows.length).toFixed(2));
+            }
+          }
+          setData({...pair,rows,trials:rows.length});
+          setBusy(false);
+        }
+      }
+    }
+    void collect().catch(err => { if (!controller.signal.aborted) { setError(err.message); setBusy(false); } });
     return () => controller.abort();
   }, [scenario, seed, origin, staffing, request]);
 
   function download() {
     if (!data) return;
-    const headers = ['scenario', 'seed', 'fire_origin', 'roster', 'medical_units', 'rescue_units', ...measures.map(item => item.key)];
+    const headers = ['scenario', 'seed', 'fire_origin', 'roster', 'duration', 'ending', 'medical_units', 'rescue_units', ...measures.map(item => item.key)];
     const location = data.origin ? coordinate(data.origin) : 'default';
-    const rows = data.rows.flatMap(row => (['full', 'baseline'] as const).map(roster => [data.scenario, row.seed, location, roster, roster === 'full' ? data.medical_units ?? 1 : 1, roster === 'full' ? data.rescue_units ?? 1 : 0, ...measures.map(item => row[roster][item.key])].join(',')));
+    const rows = data.rows.flatMap(row => (['full', 'baseline'] as const).map(roster => [data.scenario, row.seed, location, roster, row[roster].duration, row[roster].reason, roster === 'full' ? data.medical_units ?? 1 : 1, roster === 'full' ? data.rescue_units ?? 1 : 0, ...measures.map(item => row[roster][item.key])].join(',')));
     const url = URL.createObjectURL(new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv' }));
     const link = document.createElement('a');
     link.href = url;
@@ -59,10 +81,21 @@ export function EvaluationView() {
       <form onSubmit={event => { event.preventDefault(); setRequest(previous => ({ count: draft, revision: previous.revision + 1 })); }}><label>Trial pairs<input type="number" min="2" max="24" step="1" required value={Number.isNaN(draft) ? '' : draft} onChange={event => setDraft(event.target.valueAsNumber)}/></label><button className="button primary" disabled={busy}><Play size={14} fill="currentColor"/>{busy ? 'Running trials…' : 'Run trials'}</button><button className="button secondary" type="button" disabled={busy || !data} onClick={download}><ArrowDownToLine size={16}/>Export CSV</button></form>
     </section>
     {error && <div className="error glass" role="alert">{error}</div>}
-    {!data && !error && <section className="glass"><Empty>Computing paired runs.</Empty></section>}
+    {!data && !error && <section className="glass"><Empty>Completed {progress} of {request.count} matched pairs…</Empty></section>}
     {data && <div aria-busy={busy} className={busy ? 'view-busy' : ''}>
-      {district && catalog && <PairedReplay key={`${data.scenario}:${data.rows.at(0)?.seed}:${data.trials}:${data.origin?.join(',')}:${data.medical_units}:${data.rescue_units}`} data={data} district={district} roles={catalog.roles}/>}
-      <dl className="mission-readings evaluation-readings" aria-label="Mean results across paired trials">{measures.map(item => <div key={item.key}><dt>{item.label}</dt><dd>{data.means.full[item.key]} <span>vs {data.means.baseline[item.key]} baseline</span></dd></div>)}</dl>
+      <dl className="trial-summary" aria-label="Mean results across paired trials">{measures.map(item => {
+        const full = data.means.full[item.key], base = data.means.baseline[item.key];
+        const diff = full - base;
+        const change = base ? diff / base * 100 : diff;
+        const favorable = item.key === 'exposure' ? diff < 0 : diff > 0;
+        return <div key={item.key}><dt>{item.label}</dt><dd>{full} <small>vs {base} baseline</small></dd>
+          <span data-tone={!diff || item.key === 'messages' ? 'neutral' : favorable ? 'gain' : 'loss'}>
+            {change > 0 ? '+' : ''}{Number(change.toFixed(1))}{base ? '%' : ' absolute'}{item.key === 'exposure' && ' · lower is better'}
+          </span></div>;
+      })}</dl>
+      <p className="trial-caption">Across {data.trials} matched seeds, the full roster evacuated more people in {data.rows.filter(row => row.full.evacuated > row.baseline.evacuated).length} runs and tied in {data.rows.filter(row => row.full.evacuated === row.baseline.evacuated).length}.</p>
+      {district && catalog && <PairedReplay key={`${data.max_ticks}:${data.scenario}:${data.rows.at(0)?.seed}:${data.trials}:${data.origin?.join(',')}:${data.medical_units}:${data.rescue_units}`} data={data} district={district} roles={catalog.roles}/>}
+
       <div className="evaluation-grid">
         <section className="glass comparison">
           <SectionTitle icon={BarChart3} action={<label className="select-field"><span className="sr-only">Comparison metric</span><select value={metric} onChange={event => setMetric(event.target.value as EvaluationMetric)}>{measures.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}>Results by seed</SectionTitle>
@@ -71,7 +104,7 @@ export function EvaluationView() {
           <div className="bar-chart" aria-label={`Comparison of ${current.label} by seed`}>{data.rows.map(row => <div className="bar-pair" key={row.seed}><span className="mono muted">{row.seed}</span><div className="bar-pair-track">
             {(['full', 'baseline'] as const).map(roster => <div key={roster} className={`chart-bar ${roster}`} style={{ '--ratio': `${row[roster][metric] / max * 100}%` } as CSSProperties}><i/><span>{row[roster][metric]}</span></div>)}</div></div>)}</div>
         </section>
-        <section className="glass model-card"><SectionTitle icon={GitCompareArrows}>Experiment design</SectionTitle><dl><div><dt>Independent variable</dt><dd>Responder roster</dd></div><div><dt>Matched conditions</dt><dd>District, seed, ignition map, civilian groups</dd></div><div><dt>Run duration</dt><dd>{catalog?.ticks ?? 48} discrete ticks</dd></div><div><dt>Paired trials</dt><dd>{data.trials}</dd></div><div><dt>Seed range</dt><dd>{data.rows[0].seed} to {data.rows.at(-1)?.seed}</dd></div></dl><p>Changes in both staffing and handoff rules contribute to the observed differences. These results describe the simulator.</p></section>
+        <section className="glass model-card"><SectionTitle icon={GitCompareArrows}>Experiment design</SectionTitle><dl><div><dt>Independent variable</dt><dd>Responder roster</dd></div><div><dt>Matched conditions</dt><dd>District, seed, ignition map, civilian groups</dd></div><div><dt>Safety limit</dt><dd>{data.max_ticks} ticks</dd></div><div><dt>Paired trials</dt><dd>{data.trials}</dd></div><div><dt>Seed range</dt><dd>{data.rows[0].seed} to {data.rows.at(-1)?.seed}</dd></div></dl><p>Runs end independently. Compare cumulative counts alongside each run’s duration. Changes in both staffing and handoff rules contribute to the observed differences. These results describe the simulator.</p></section>
       </div>
     </div>}
     <section className="glass course-panel">

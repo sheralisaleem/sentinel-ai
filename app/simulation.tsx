@@ -32,7 +32,8 @@ function useSimulationState(enabled: boolean, initialSeed: number, initialOrigin
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [advanceError, setAdvanceError] = useState('');
-  const total = catalog?.ticks ?? 0;
+  const ended = !!run?.frames.at(-1)?.end;
+  const total = ended ? run!.frames.length - 1 : staffing.max_ticks ?? catalog?.ticks ?? 240;
   const latest = (run?.frames.length ?? 1) - 1;
 
   useEffect(() => {
@@ -96,6 +97,17 @@ function useSimulationState(enabled: boolean, initialSeed: number, initialOrigin
     setTick(Math.max(0, Math.min(latest, next)));
   }
 
+  function endRun() {
+    if (!run || !tick || ended || stepping) return;
+    pause();
+    setMotion(undefined);
+    const frame = run.frames[tick];
+    const groups = Object.fromEntries(frame.groups.filter(g => g.status !== 'evacuated').map(g =>
+      [g.id, g.status === 'trapped' ? 'Awaiting rescue' : g.status === 'extracted' ? 'Awaiting pickup' : 'In transport']));
+    setRun({ ...run, frames: [...run.frames.slice(0,tick), {...frame, end:{reason:'manual',groups}}],
+      messages: run.messages.filter(m => m.tick <= tick), traces: run.traces.filter(t => t.tick <= tick) });
+  }
+
   function pause() {
     setPlaying(false);
     setStepping(false);
@@ -152,7 +164,7 @@ function useSimulationState(enabled: boolean, initialSeed: number, initialOrigin
   }
 
   return { catalog, run, frame: run?.frames[tick], scenario: scenario as typeof scenario, seed, origin, staffing, tick, total, latest, playing, stepping, motion, speed,
-    go, pause, step, play, configure, viewRecording, setSpeed, loading, error, advanceError };
+    ended, endRun, go, pause, step, play, configure, viewRecording, setSpeed, loading, error, advanceError };
 }
 
 type Simulation = ReturnType<typeof useSimulationState> & { alertMuted: boolean; setAlertMuted: (muted: boolean) => void };

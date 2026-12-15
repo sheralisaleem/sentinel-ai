@@ -6,7 +6,7 @@ def logistics(world: World):
     agent = world.agents[role]
     observed = [f'{world.stock} units in reserve', f'{int(world.refill is not None)} active refill requests']
     if world.refill is None:
-        if world.origin is not None and world.water == 2 and world.stock:
+        if world.water == 2 and world.stock:
             recipient = world.agents['fire'].pos
             route = world.path(agent.pos, recipient)
             if len(route) > 2:

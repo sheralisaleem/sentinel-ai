@@ -36,7 +36,9 @@ function resolveRecording(params: Pick<URLSearchParams, 'get' | 'has'>, current:
   if (![medical_units, rescue_units].every(count => Number.isInteger(count) && count >= 1 && count <= maxCrews)) {
     return { setup: current, error: 'This message link has invalid crew counts.' };
   }
-  return { setup: { scenario: activeScenario, seed, origin, medical_units, rescue_units }, packetId };
+  const max_ticks = Number(params.get('max_ticks') ?? 240);
+  if (!Number.isInteger(max_ticks) || max_ticks < 1 || max_ticks > 480) return { setup: current, error: 'Invalid safety limit.' };
+  return { setup: { scenario: activeScenario, seed, origin, medical_units, rescue_units, max_ticks }, packetId };
 }
 
 export function Messages() {
@@ -97,11 +99,13 @@ function MessageReplay({ run, packetId }: { run: Recording; packetId?: string })
   const nextId = sequence[index + 1]?.message.id;
   const hasNext = nextId !== undefined;
   const group = groups.find(item => item.id === scope);
-  const result = group && sequence.find(({ message }) => message.payload.topic === 'admission_confirmed')?.copy.title;
-  const status = !group ? '' : result ?? {
+  const result = group && sequence.slice(0, index + Number(phase === 'received')).find(({ message }) => message.payload.topic === 'admission_confirmed')?.copy.title;
+  const status = !group ? '' : result ?? (hasNext || phase !== 'received'
+    ? current ? `${current.from.short} → ${current.to.short} · ${current.copy.title}` : 'No exchanges'
+    : {
     evacuated: 'Reached shelter', in_transit: 'In transport at the end of the run',
     extracted: 'Waiting for pickup at the end of the run', trapped: 'Awaiting rescue at the end of the run',
-  }[group.status];
+  }[group.status]);
 
   useEffect(() => {
     if (!playing || phase !== 'received') return;
@@ -167,7 +171,7 @@ function MessageReplay({ run, packetId }: { run: Recording; packetId?: string })
             </select></div>
           </div>
         </header>
-        {group && <div className="flow-context" data-admitted={!!result}><span className="flow-context-dot" aria-hidden="true"/><span>{status}</span></div>}
+        {group && <div className="flow-context" aria-live="polite" data-admitted={!!result}><span className="flow-context-dot" aria-hidden="true"/><span>{status}</span></div>}
         <div className="message-playback" role="group" aria-label="Message playback">
           <button className="button primary" type="button" disabled={!current} onClick={togglePlay}>
             {playing ? <Pause size={14} aria-hidden="true"/> : <Play size={14} aria-hidden="true"/>}

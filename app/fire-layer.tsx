@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { between, junction, roadKey } from './district-art';
+import { tilt } from './map-viewport';
 import { cellKey } from './mission-events';
 import type { DistrictMap, Frame, Pos } from './model';
 import { motionProgress, type MotionWindow } from './simulation';
@@ -103,6 +104,17 @@ function flame(ctx: CanvasRenderingContext2D, x: number, y: number, width: numbe
 function tongues(ctx: CanvasRenderingContext2D, { x, y, heat, size, phase }: Patch, time: number) {
   const width = (8 + heat * 11) * size;
   const height = (13 + heat * 22) * size;
+  for (let i=0; i<4; i++) {
+    const age = ((time*.53 + i*.25 + phase)%1 + 1)%1;
+    const cx = x + width*(age*.82 + Math.sin(phase + age*5)*.27);
+    const cy = y - height*(.65 + age*1.35);
+    const radius = width*(.45+age);
+    const haze = ctx.createRadialGradient(cx,cy,0,cx,cy,radius);
+    haze.addColorStop(0,`rgba(78,74,76,${.34*(1-age)})`);
+    haze.addColorStop(1,'rgba(95,89,89,0)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(cx-radius,cy-radius,radius*2,radius*2);
+  }
   const color = ctx.createLinearGradient(x, y - height, x, y + width * .24);
   color.addColorStop(0, firePalette.tip);
   color.addColorStop(.5, firePalette.middle);
@@ -126,7 +138,7 @@ function tongues(ctx: CanvasRenderingContext2D, { x, y, heat, size, phase }: Pat
   ctx.globalAlpha = 1;
 }
 
-function paint(ctx: CanvasRenderingContext2D, map: DistrictMap, { burns, edges }: FireFront, progress: number, time: number) {
+function paint(ctx: CanvasRenderingContext2D, map: DistrictMap, { burns, edges }: FireFront, progress: number, time: number, angle?: number, pitch=tilt) {
   const ease = progress * progress * (3 - 2 * progress);
   const patches = burns.map(({ point, source, before, after, phase }): Patch | undefined => {
     const heat = before + (after - before) * ease;
@@ -143,10 +155,20 @@ function paint(ctx: CanvasRenderingContext2D, map: DistrictMap, { burns, edges }
   const visible = patches.filter(patch => patch !== undefined);
   for (const patch of visible) ground(ctx, patch);
   visible.sort((a, b) => a.y - b.y);
-  for (const patch of visible) tongues(ctx, patch, time);
+  for (const patch of visible) {
+    ctx.save();
+    if (angle !== undefined) {
+      ctx.translate(patch.x, patch.y);
+      ctx.rotate(-angle * Math.PI / 180);
+      ctx.scale(1, 1/pitch);
+      ctx.translate(-patch.x, -patch.y);
+    }
+    tongues(ctx, patch, time);
+    ctx.restore();
+  }
 }
 
-export function FireLayer({ map, fire, previous, motion, playing }: { map: DistrictMap; fire: FireCell[]; previous?: FireCell[]; motion?: MotionWindow; playing: boolean }) {
+export function FireLayer({ map, fire, previous, motion, playing, angle, pitch }: { pitch?:number; angle?: number; map: DistrictMap; fire: FireCell[]; previous?: FireCell[]; motion?: MotionWindow; playing: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const element = canvas.current;
@@ -164,7 +186,7 @@ export function FireLayer({ map, fire, previous, motion, playing }: { map: Distr
       const progress = transition && !reduced ? motionProgress(transition, now) : 1;
       const keepMoving = !reduced && (progress < 1 || playing && fire.length > 0);
       if (now - shown >= 30 || !keepMoving) {
-        paint(ctx, map, front, progress, !reduced && (playing || transition) ? now / 1000 : 0);
+        paint(ctx, map, front, progress, !reduced && (playing || transition) ? now / 1000 : 0, angle, pitch);
         shown = now;
       }
       if (keepMoving) request = requestAnimationFrame(draw);
@@ -177,7 +199,7 @@ export function FireLayer({ map, fire, previous, motion, playing }: { map: Distr
     refresh();
     preference.addEventListener('change', refresh);
     return () => { cancelAnimationFrame(request); preference.removeEventListener('change', refresh); };
-  }, [map, fire, previous, motion, playing]);
+  }, [map, fire, previous, motion, playing, angle, pitch]);
 
   return <foreignObject className="fire-layer" width={map.width} height={map.height} aria-hidden="true">
     <canvas ref={canvas} width={map.width * 2} height={map.height * 2}/>

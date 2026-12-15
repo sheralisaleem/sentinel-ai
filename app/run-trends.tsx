@@ -23,7 +23,7 @@ function TrendRow({ metric, tracks, tick, total, markChanges, onSeek }: {
   const changes = markChanges ? tracks[0].frames.filter((frame, index, frames) => index > 0 && frames[index - 1].metrics[metric] !== frame.metrics[metric]) : [];
   return <div className="trend-row">
     <div className="trend-label"><strong>{label}</strong><span>{tracks.map(track => <b key={track.name} style={{ color: track.color }}>
-      {tracks.length > 1 && <span className="sr-only">{track.name} </span>}{track.frames[tick]?.metrics[metric] ?? 0}
+      {tracks.length > 1 && <span className="sr-only">{track.name} </span>}{(track.frames[tick] ?? track.frames.at(-1)!).metrics[metric]}
     </b>)}</span></div>
     <div className="trend-plot" aria-label={`${label} over time, scale 0 to ${max}`}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">

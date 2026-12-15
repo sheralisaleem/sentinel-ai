@@ -11,12 +11,12 @@ import { useSimulation } from './simulation';
 import { RoleIcon } from './ui';
 import './presenter.css';
 
-const replayStorage = 'sentinel-presenter-replay-v7';
+const replayStorage = 'sentinel-presenter-replay-v8';
 
 function usableReplay(value: Run | undefined, setup: RunSetup, total: number): value is Run {
   return !!value && value.seed === setup.seed && value.scenario === setup.scenario && !value.baseline &&
     setupQuery(value) === setupQuery(setup) &&
-    value.frames?.length === total + 1 && value.frames[0]?.tick === 0 && value.frames.at(-1)?.tick === total &&
+    value.frames?.length <= (setup.max_ticks ?? total) + 1 && value.frames[0]?.tick === 0 && !!value.frames.at(-1)?.end &&
     Array.isArray(value.messages) && Array.isArray(value.traces);
 }
 

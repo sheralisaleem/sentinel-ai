@@ -14,7 +14,7 @@ from .agent_directory import agent_reference
 from .agents import POLICIES
 from .catalog import PROFILES, PROTOCOL, RELATIONSHIPS, TRIAGE
 from .districts import HEIGHT, NETWORKS, SCENARIO_ID, SCENARIOS, WIDTH, Pos
-from .world import ACTIVE, MAX_CREWS, TICKS, World
+from .world import ACTIVE, MAX_CREWS, MAX_TICKS, TICKS, World
 
 Scenario = Literal['johar-town']
 app = FastAPI(title='Sentinel AI', version='1.0.0')
@@ -31,7 +31,7 @@ def advance(state: State):
 
 def record(state: State):
     world = state['world']
-    world.frames.append(world.snapshot())
+    world.finish_tick()
     return state
 
 
@@ -62,14 +62,16 @@ def advance_tick(world: World):
     simulation.invoke({'world': world})
 
 
-def simulate(scenario: Scenario, seed: int, baseline=False, origin: Pos | None = None, medical_units: int = 1, rescue_units: int = 1):
+def simulate(scenario: Scenario, seed: int, baseline=False, origin: Pos | None = None, medical_units: int = 1, rescue_units: int = 1, max_ticks: int = TICKS):
     world = World(scenario, seed, baseline, origin, medical_units, rescue_units)
-    for _ in range(TICKS):
+    world.limit = max_ticks
+    while not world.frames[-1].get("end"):
         advance_tick(world)
     return world
 
 
 class StartRun(BaseModel):
+    max_ticks: int = Field(default=TICKS, ge=1, le=MAX_TICKS)
     scenario: Scenario = SCENARIO_ID
     seed: int = Field(default=47, ge=0, le=1000000)
     origin: Pos | None = None
@@ -91,7 +93,7 @@ def query_origin(scenario: Scenario, value: str | None):
 
 
 class TickRequest(BaseModel):
-    tick: int = Field(ge=1, le=TICKS)
+    tick: int = Field(ge=1, le=MAX_TICKS)
 
 
 @dataclass
@@ -108,9 +110,10 @@ live_runs_lock = Lock()
 def start_run(request: StartRun):
     session = uuid4().hex
     world = World(request.scenario, request.seed, False, validate_origin(request.scenario, request.origin), request.medical_units, request.rescue_units)
+    world.limit = request.max_ticks
     with live_runs_lock:
         live_runs[session] = LiveRun(world)
-        if len(live_runs) > 128:
+        if len(live_runs) > 24:
             live_runs.popitem(last=False)
     return {'session': session, 'frame': world.frames[0]}
 
@@ -127,6 +130,8 @@ def next_tick(session: str, request: TickRequest):
         if request.tick > world.tick + 1:
             raise HTTPException(409, 'A live run must advance one tick at a time.')
         if request.tick == world.tick + 1:
+            if world.frames[-1].get("end"):
+                raise HTTPException(409, "This run has ended.")
             advance_tick(world)
         return {'frame': world.frames[request.tick],
                 'messages': [message for message in world.messages if message.tick == request.tick],
@@ -154,21 +159,21 @@ def agent_directory():
 
 
 @lru_cache(maxsize=24)
-def get_run(scenario: Scenario, seed: int, baseline: bool, origin: Pos | None = None, medical_units: int = 1, rescue_units: int = 1):
-    return simulate(scenario, seed, baseline, origin, medical_units, rescue_units).export()
+def get_run(scenario: Scenario, seed: int, baseline: bool, origin: Pos | None = None, medical_units: int = 1, rescue_units: int = 1, max_ticks: int = TICKS):
+    return simulate(scenario, seed, baseline, origin, medical_units, rescue_units, max_ticks).export()
 
 
 @app.get('/api/run')
 def run(scenario: Scenario = SCENARIO_ID, seed: int = Query(47, ge=0, le=1000000), baseline: bool = False,
         origin: str | None = Query(None, pattern=r'^\d{1,3},\d{1,3}$'),
-        medical_units: int = Query(1, ge=1, le=MAX_CREWS), rescue_units: int = Query(1, ge=1, le=MAX_CREWS)):
-    return get_run(scenario, seed, baseline, query_origin(scenario, origin), medical_units, rescue_units)
+        medical_units: int = Query(1, ge=1, le=MAX_CREWS), rescue_units: int = Query(1, ge=1, le=MAX_CREWS), max_ticks: int = Query(TICKS, ge=1, le=MAX_TICKS)):
+    return get_run(scenario, seed, baseline, query_origin(scenario, origin), medical_units, rescue_units, max_ticks)
 
 
 @app.get('/api/evaluate')
-def evaluate(scenario: Scenario = SCENARIO_ID, seed: int = Query(47, ge=0, le=1000000), trials: int = Query(8, ge=2, le=24),
+def evaluate(scenario: Scenario = SCENARIO_ID, seed: int = Query(47, ge=0, le=1000000), trials: int = Query(8, ge=1, le=24),
              origin: str | None = Query(None, pattern=r'^\d{1,3},\d{1,3}$'),
-             medical_units: int = Query(1, ge=1, le=MAX_CREWS), rescue_units: int = Query(1, ge=1, le=MAX_CREWS)):
+             medical_units: int = Query(1, ge=1, le=MAX_CREWS), rescue_units: int = Query(1, ge=1, le=MAX_CREWS), max_ticks: int = Query(TICKS, ge=1, le=MAX_TICKS)):
     selected_origin = query_origin(scenario, origin)
     rows = []
     first_seed = min(seed, 1000001 - trials)
@@ -176,11 +181,11 @@ def evaluate(scenario: Scenario = SCENARIO_ID, seed: int = Query(47, ge=0, le=10
         row = {'seed': value}
         for group, baseline in (('full', False), ('baseline', True)):
             history = get_run(scenario, value, baseline, selected_origin, medical_units if not baseline else 1,
-                              rescue_units if not baseline else 1)['frames']
+                              rescue_units if not baseline else 1, max_ticks)['frames']
             metrics = history[-1]['metrics']
-            row[group] = {**metrics, 'exposure': sum(frame['metrics']['hazards'] for frame in history[1:])}
+            row[group] = {**metrics, 'duration': len(history)-1, 'reason': history[-1]['end']['reason'], 'exposure': sum(frame['metrics']['hazards'] for frame in history[1:])}
         rows.append(row)
     means = {group: {metric: round(mean(row[group][metric] for row in rows), 2)
                      for metric in ('evacuated', 'exposure', 'messages', 'reopened')} for group in ('full', 'baseline')}
-    return {'scenario': scenario, 'origin': selected_origin, 'medical_units': medical_units, 'rescue_units': rescue_units,
+    return {'max_ticks': max_ticks, 'scenario': scenario, 'origin': selected_origin, 'medical_units': medical_units, 'rescue_units': rescue_units,
             'trials': trials, 'rows': rows, 'means': means}

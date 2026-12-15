@@ -1,3 +1,4 @@
+import { tilt } from './map-viewport';
 import { junction } from './district-art';
 import type { DistrictMap, Frame, Pos, UnitId, UnitProfile } from './model';
 
@@ -19,18 +20,22 @@ export function civilianMarker(map: DistrictMap, pos: Pos, scale: number): Pos {
   return [x + 15 * scale, y - 16 * scale];
 }
 
-export function agentOffsets(map: DistrictMap, frame: Frame, roles: UnitProfile[], scale: number, environment: boolean) {
+export function agentOffsets(map: DistrictMap, frame: Frame, roles: UnitProfile[], scale: number, environment: boolean, angle?: number, pitch=tilt) {
+  // Resolve collisions in screen space, then unproject the offsets for SVG placement.
+  const a = (angle ?? 0) * Math.PI / 180;
+  const c = Math.cos(a), s = Math.sin(a), k = angle === undefined ? 1 : pitch;
+  const project = ([x,y]: Pos): Pos => [c*x - s*y, k*(s*x + c*y)];
   const anchors = roles.flatMap(({ id }) => {
     const agent = frame.agents[id];
-    return agent ? [{ id, point: junction(map, agent.pos) }] : [];
+    return agent ? [{ id, point: project(junction(map, agent.pos)) }] : [];
   });
   const occupied = environment ? [
-    ...frame.shelters.map(site => junction(map, site.pos)),
-    ...visibleCivilians(frame).map(group => civilianMarker(map, group.pos, scale)),
+    ...frame.shelters.map(site => project(junction(map, site.pos))),
+    ...visibleCivilians(frame).map(group => project(civilianMarker(map, group.pos, scale))),
   ] : [];
   const hospitalName = map.labels.find(label => label.kind === 'hospital')?.name;
   const hospital = environment && frame.shelters.find(site => site.id === hospitalName);
-  const hospitalPoint = hospital && junction(map, hospital.pos);
+  const hospitalPoint = hospital && project(junction(map, hospital.pos));
   const offsets: Partial<Record<UnitId, Pos>> = {};
   const clearance = markerSpacing * scale - .01;
   for (const [index, { id, point: [x, y] }] of anchors.entries()) {
@@ -42,7 +47,7 @@ export function agentOffsets(map: DistrictMap, frame: Frame, roles: UnitProfile[
         Math.abs(nextY - hospitalPoint[1]) < 22 * scale) return false;
       return blocked.every(([px, py]) => Math.hypot(nextX - px, nextY - py) >= clearance);
     }) ?? shifts[0];
-    offsets[id] = offset;
+    offsets[id] = [c*offset[0]+s*offset[1]/k, -s*offset[0]+c*offset[1]/k];
     occupied.push([x + offset[0] * scale, y + offset[1] * scale]);
   }
   return offsets;

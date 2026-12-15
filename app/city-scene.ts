@@ -60,7 +60,7 @@ function addBuildings(scene: THREE.Scene, map: DistrictMap, detected: MapBuildin
     const university = campus && contains(campus, x, y);
     const large = kind === 'mall' || kind === 'expo';
     const meters = height ?? (kind === 'expo' ? 17 : kind === 'mall' ? 29 : university ? 18 : kind === 'house' ? 5 + random() * 5 : 6 + random() * 7);
-    const elevation = meters / map.metersPerUnit * 1.65;
+    const elevation = meters / map.metersPerUnit * (large || university ? 2.2 : 1.65);
     const vertices = outline.map(([x, y]) => new THREE.Vector2(x, map.height - y));
     if (THREE.ShapeUtils.isClockWise(vertices)) vertices.reverse();
     const faces = THREE.ShapeUtils.triangulateShape(vertices, []);
@@ -170,8 +170,41 @@ export function renderCity(map: DistrictMap, dark: boolean, detected: MapBuildin
   const found = cached.get(dark);
   if (found) return found;
 
+  const city = createCity(map, dark, detected);
+  try {
+    const surface = city.draw(cameraFor(map));
+    const canvas = document.createElement('canvas');
+    canvas.width = surface.width;
+    canvas.height = surface.height;
+    canvas.getContext('2d')!.drawImage(surface, 0, 0);
+    cached.set(dark, canvas);
+    return canvas;
+  } finally { city.dispose(); }
+}
+
+export function orbitCity(map: DistrictMap, dark: boolean, detected: MapBuilding[]) {
+  const city = createCity(map, dark, detected);
+  const camera = new THREE.PerspectiveCamera(26,1,1,10000);
+  return {
+    dispose: city.dispose,
+    draw(x: number, y: number, width: number, height: number, degrees: number, tilt: number) {
+      const angle = degrees * Math.PI / 180;
+      const distance = height / (2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));
+      const radius = distance * Math.sqrt(1 - tilt * tilt);
+      const center = new THREE.Vector3(x + width/2, map.height - y - height/2, 0);
+      camera.position.set(radius*Math.sin(angle), -radius*Math.cos(angle), distance*tilt).add(center);
+      camera.up.set(0,0,1);
+      camera.lookAt(center);
+      camera.aspect = width/height;
+      camera.updateProjectionMatrix();
+      return city.draw(camera);
+    }
+  };
+}
+
+function createCity(map: DistrictMap, dark: boolean, detected: MapBuilding[]) {
   const { width, height } = map;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(2);
   renderer.setSize(width, height, false);
   renderer.shadowMap.enabled = true;
@@ -193,28 +226,36 @@ export function renderCity(map: DistrictMap, dark: boolean, detected: MapBuildin
   light.shadow.mapSize.set(2048, 2048);
   Object.assign(light.shadow.camera, { left: -width * .66, right: width * .66, top: height * .74, bottom: -height * .74, near: 1, far: 1400 });
   light.shadow.camera.updateProjectionMatrix();
+  light.shadow.radius = 2;
   light.shadow.bias = -.00011;
   light.shadow.normalBias = .23;
   scene.add(light, light.target);
 
-  try {
-    addBuildings(scene, map, detected, dark);
-    addTrees(scene, map, dark);
-    renderer.render(scene, cameraFor(map));
-    const canvas = document.createElement('canvas');
-    canvas.width = renderer.domElement.width;
-    canvas.height = renderer.domElement.height;
-    canvas.getContext('2d')!.drawImage(renderer.domElement, 0, 0);
-    cached.set(dark, canvas);
-    return canvas;
-  } finally {
+  function dispose() {
     scene.traverse(object => {
       if (object instanceof THREE.InstancedMesh) object.dispose();
-      if (object instanceof THREE.Mesh) { object.geometry.dispose(); object.material.dispose(); }
+      if (object instanceof THREE.Mesh || object instanceof THREE.Points) { object.geometry.dispose(); object.material.dispose(); }
     });
     light.shadow.dispose();
     texture.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
+  }
+  try {
+    addBuildings(scene, map, detected, dark);
+    addTrees(scene, map, dark);
+    if (dark) {
+      const lamps = map.streets.filter(s => s.kind === 'arterial').flatMap(s =>
+        s.path.filter(([x,y],i) => i%3===0 && x>=0 && y>=0 && x<=width && y<=height).map(([x,y])=>new THREE.Vector3(x,height-y,1.2)));
+      scene.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(lamps),
+        new THREE.PointsMaterial({color:0xffdba3, size:2.4, sizeAttenuation:false, transparent:true, opacity:.72})));
+    }
+    return { dispose, draw(camera: THREE.Camera) {
+      renderer.render(scene, camera);
+      return renderer.domElement;
+    }};
+  } catch (error) {
+    dispose();
+    throw error;
   }
 }

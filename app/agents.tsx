@@ -52,7 +52,19 @@ function Actions({ agent, initialAction }: { agent: AgentReference; initialActio
   </section>;
 }
 
+// One representative fork per full-roster policy, alongside the complete flow.
+const policyForks = {
+  scout: ['Is there an open call?', 'Investigate the highest-priority call', 'Hold position'],
+  command: ['Has Rescue been assigned to the group?', 'Keep the assignment', 'Dispatch by severity'],
+  rescue: ['Is there an open route?', 'Approach the group', 'Check again next tick'],
+  medical: ['Is the reserved route still open?', 'Continue to the shelter', 'Request a new reservation'],
+  shelter: ['Is there enough reachable capacity?', 'Reserve the lowest-cost option', 'Decline the request'],
+  logistics: ['Is water in stock?', 'Accept a refill request', 'Report empty stock'],
+  fire: ['Is the tank down to one unit?', 'Request a refill', 'Continue the assignment'],
+};
+
 function Overview({ agent, peers, total, initialAction }: { agent: AgentReference; peers: AgentReference[]; total: number; initialAction?: string }) {
+  const [question, yes, no] = policyForks[agent.id];
   return <div className="reference-content">
     <h3>Behavior profile</h3>
     <dl className="reference-meta">
@@ -69,6 +81,10 @@ function Overview({ agent, peers, total, initialAction }: { agent: AgentReferenc
     </div>
     <section className="reference-decision" aria-labelledby="decision-flow-heading">
       <h4 id="decision-flow-heading"><GitFork size={16} aria-hidden="true"/>Decision flow</h4>
+      <div className="policy-fork">
+        <strong>{question}</strong>
+        <span><b>Yes</b>{yes}</span><span><b>No</b>{no}</span>
+      </div>
       <ol>{agent.decision_flow.map(step => <li key={step.title}><strong>{step.title}</strong><p>{step.description}</p></li>)}</ol>
     </section>
     <section className="reference-peers">
@@ -80,6 +96,18 @@ function Overview({ agent, peers, total, initialAction }: { agent: AgentReferenc
 
 function Relationships({ agent, directory, relationships }: { agent: AgentReference; directory: AgentDirectory; relationships: Relationship[] }) {
   return <div className="reference-content reference-relationships">
+    <div className="network-graph">
+      {(['to','from'] as const).map(direction => <div key={direction}>
+        <strong>{direction === 'to' ? 'Incoming' : 'Outgoing'}</strong>
+        {directory.agents.map(peer => {
+          const links = relationships.filter(edge => edge[direction] === agent.id && edge[direction === 'to' ? 'from' : 'to'] === peer.id);
+          return links.length > 0 && <Link key={peer.id} scroll={false} href={agentLink(peer.id, 'relationships')} title={links.map(l => l.summary).join(' • ')}>
+            <RoleIcon profile={peer} size={25}/>{peer.name}<ArrowRight size={16}/>
+          </Link>;
+        })}
+      </div>)}
+      <strong><RoleIcon profile={agent} size={36}/>{agent.name}</strong>
+    </div>
     {(['Sends to', 'Receives from'] as const).map(direction => {
       const outgoing = direction === 'Sends to';
       const exchanges = relationships.filter(relationship => outgoing ? relationship.from === agent.id : relationship.to === agent.id);

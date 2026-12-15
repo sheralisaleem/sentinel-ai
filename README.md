@@ -34,16 +34,20 @@ For a production build, run `npm run build` and then `npm start`. See [howtorun.
 | [Message Flow](http://localhost:3000/messages) | Replay one civilian group's handoff as an animated sequence diagram using the current run settings. Play or step through individual messages, open the full log, or inspect the selected packet and its conversation. |
 | [Evaluation](http://localhost:3000/evaluation) | Run paired experiments, replay a full and baseline run on a shared timeline, compare metrics across seeds, and export a CSV. |
 
-Operations interpolates movement between recorded ticks, animates the spreading fire and evacuation handoffs, and adds readable event popups as new information arrives. On a wide district view, emergency calls and evacuation status sit beside the city. On smaller displays or at closer zooms, they move below the map. Choose **Light**, **Dark**, or **System** from the theme menu. The interface also supports reduced motion.
+Operations interpolates movement between recorded ticks, animates the spreading fire and evacuation handoffs, and adds readable event popups as new information arrives. On a wide district view, emergency calls and evacuation status sit beside the city. When space is limited, at closer zooms, or in 3D, open **Calls & evacuation** on the map. Choose **Light**, **Dark**, or **System** from the theme menu. The interface also supports reduced motion.
 
 ### Map and playback controls
 
 | Control | What it does |
 | --- | --- |
+| **Fullscreen** and **Mission panel** | Use the controls beside the run status to enter fullscreen or expand the map by hiding the panel. Press Escape to exit fullscreen. Presenter mode includes the narration and chapter controls in fullscreen. |
+| **3D view** | Drag to rotate or use the Orbit and Tilt sliders. Shift-drag to pan. Select **2D map** to return to the north-up overview. The 3D view needs WebGL. Fire placement and Agent view use the 2D surface. |
 | **Run settings** | Choose a random seed and 1–3 Rescue crews and 1–3 Medical units before starting. Extra crews get separate map positions, assignments, and decision traces. |
 | **Set fire origin** | Pick a location on the map. The simulator snaps to a modeled road position and uses it as the opening report. **Use default** restores the preset incident sites. |
 | **Response area** and **UCP** | Frame the response deployments or zoom in on the University of Central Punjab campus. Drag to pan. With keyboard focus on the map, the arrow keys pan or move the fire-origin cursor. |
-| **Start run**, **Pause run**, and the timeline | Let the exercise advance continuously, step through recorded ticks, or replay it. Playback ranges from 0.5× to 4×. The speaker button controls the opening alert sound. |
+| **Cinema** and **Signals** | Follow the action automatically or inspect messages drawn between agents. Blue shows reports, amber shows requests and offers, green shows acceptance, red shows refusal and purple shows confirmation. |
+| **End run** and **Results** | Finish at the selected tick, or let the simulation stop automatically. Review group handoffs, activity, and resources. Select a tick to replay it or download the full JSON report. |
+| **Start run**, **Pause run**, and the timeline | Let the exercise advance continuously, step through recorded ticks, or replay it. Playback ranges from 0.5× to 16×. The speaker button controls the opening alert sound. |
 | **Auto focus** and **Agent view** | Select a responder to follow its route and inspect its current decision. **Agent view** shows that unit’s reported locations and messages at its turn. |
 | **Why this decision** and **Trace outcome** | See the observed inputs, applied rule, selected action, and result. Follow linked packets or milestone steps back to the policy that produced them. |
 
@@ -59,7 +63,9 @@ Allow **4–6 minutes** for the walkthrough.
 
 Presenter mode uses the currently configured seed, fire origin, and crew counts. Chapters appear as the featured group reaches each stage. If it stalls, **Use saved replay** continues from a recording of the same setup. **Exit demo** returns to the original Operations session.
 
-With the default setup at seed 47, the Scout finds group **C-02** at tick 1. Rescue offers the pickup at tick 4, Medical reserves space at tick 8, and Shelter confirms four arrivals at Shaukat Khanum at tick 18. Those four events give you concrete jump points for the demo.
+All six groups start on main roads at positions fixed across seeds. C-03 starts about 79 metres from a preset fire. With a custom origin, the closest group keeps its position if it is within 120 metres and off the fire itself. Otherwise, it starts at the nearest available main-road point, which can be farther than 120 metres.
+
+With the default setup at seed 47, the Scout finds **C-01** at tick 1. Rescue offers pickup and Medical reserves space at tick 7. Shelter confirms five arrivals at Shaukat Khanum at tick 13.
 
 ## Agent roles
 
@@ -113,25 +119,27 @@ Set the seed, crew counts, and optional fire origin in Operations. Open Evaluati
 | Measure | Definition |
 | --- | --- |
 | **Civilians evacuated** | Number of people admitted to a shelter by the final tick. |
-| **Hazard cell-ticks** | Sum of active fire sites over ticks 1–48. A fire active for several ticks contributes once each tick. |
+| **Hazard cell-ticks** | Sum of active fire sites from tick 1 through each roster’s last tick. A fire active for several ticks contributes once each tick. |
 | **Messages exchanged** | Number of typed packets sent during the run. |
 | **Road cells reopened** | Number of distinct junctions recorded as reopened by suppression. |
 
 The paired experiment changes both roster composition and coordination rules. To isolate staffing, compare two **full** runs with the same seed and origin and vary just one crew count.
 
-A run has **48 ticks** plus the initial frame. The same seed, configuration, map revision, and policy version reproduce the same recording. Changing playback speed changes how the recording is presented.
+Runs end at full evacuation, after 24 ticks without evacuation progress, or at the configured safety limit (default 240, range 1–480, API parameter `max_ticks`). Progress includes a change in group or shelter state, a road reopening, or Rescue or Medical movement. When no remaining group has an accessible route or sufficient space and no clearance resources remain, the report marks the result as partial. Other inactivity is labelled stalled. Manually ending a run keeps only the selected prefix in the current browser. Message Flow and Evaluation generate independent recordings from the setup.
+
+Paired replay holds a finished roster on its last frame. Cumulative counts depend on run duration, which is included alongside the ending reason in the CSV. The same seed, configuration, map revision, and policy version reproduce the same recording. Changing playback speed changes how the recording is presented.
 
 ### Reproducible example
 
 These results use seed **47**, the preset fire origins, and 24 civilians.
 
-| Roster | Evacuated | First shelter arrival | Hazard cell-ticks | Roads reopened | Messages |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Full · 1 Rescue and 1 Medical | 9 | Tick 18 | 542 | 3 | 52 |
-| Full · 3 Rescue and 3 Medical | 12 | Tick 17 | 542 | 3 | 58 |
-| Three-role baseline | 9 | Tick 15 | 781 | 0 | 26 |
+| Roster | End tick | Evacuated | First arrival | Hazard cell-ticks | Roads reopened | Messages |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full · 1 Rescue and 1 Medical | 223 | 21 | Tick 13 | 10800 | 7 | 327 |
+| Full · 3 Rescue and 3 Medical | 95 | 24 | Tick 13 | 1554 | 7 | 120 |
+| Three-role baseline | 240 | 21 | Tick 13 | 21226 | 0 | 318 |
 
-In this run, the baseline reaches a shelter first, while the larger full roster evacuates the most people by tick 48. The single-crew full roster ties the baseline on total evacuations while keeping fewer fires active over the run.
+The larger team reaches all six groups. In the other two runs no ground route remains to C-03. These outcomes describe this specific simulated setup.
 
 ## Architecture
 

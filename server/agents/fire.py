@@ -26,12 +26,12 @@ def fire(world: World):
                            'Refill pending.' if waiting else 'No active assignment.', evidence)
     pos, approach = min(((pos, neighbor) for pos in hazards for neighbor in world.neighbors(pos)
                          if not world.blocked(neighbor) and world.path(agent.pos, neighbor)),
-                        key=lambda pair: len(world.path(agent.pos, pair[1])), default=(None, None))
+                        key=lambda pair: (len(world.path(agent.pos, pair[1])) - 6 * (pair[0] in world.priority_roads), pair[0]), default=(None, None))
     if pos is None or approach is None:
         return world.trace('fire', 'Replanning', observed, 'Require a reachable adjacent cell.', 'Hold position',
                            'All assigned approaches are disconnected.', evidence)
     if agent.pos != approach:
-        return world.trace('fire', 'En route', observed, 'Take the shortest passable route to an assigned hazard.',
+        return world.trace('fire', 'En route', observed, 'Prioritize closures on evacuation routes within six extra moves.',
                            'Approach fire', world.move('fire', approach), evidence)
     previous = world.fire[pos]
     agent.target = pos

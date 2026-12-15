@@ -11,7 +11,7 @@ from server.agents.scout import scout
 from server.agents.shelter import shelter
 from server.api import app, live_runs, simulate
 from server.catalog import PROFILES, RELATIONSHIPS
-from server.districts import NETWORKS, SCENARIO_ID, SPREAD_LINKS, artwork, point
+from server.districts import NETWORKS, SCENARIO_ID, SPREAD_LINKS, arterial_cells, artwork, distance, point
 from server.world import ACTIVE, BASELINE_ROLES, Message, World
 
 
@@ -21,15 +21,57 @@ class SimulationTests(unittest.TestCase):
         cls.world = simulate(SCENARIO_ID, 47)
         cls.client = TestClient(app)
 
+    def test_main_road_groups_and_nearby_fire(self):
+        anchors = [group['pos'] for group in self.world.frames[0]['groups']]
+        for origin in (None, *anchors, (14, 14)):
+            world = World(SCENARIO_ID, 23, False, origin, medical_units=3, rescue_units=3)
+            positions = [group.pos for group in world.groups.values()]
+            self.assertEqual(len(set(positions)), 6)
+            self.assertTrue(set(positions).issubset(arterial_cells))
+            self.assertTrue(set(positions).isdisjoint(world.fire))
+            self.assertTrue(set(positions).isdisjoint(agent.pos for agent in world.agents.values()))
+            self.assertLessEqual(sum(a != b for a, b in zip(anchors, positions)), int(origin is not None))
+            nearest = min(distance(p, f) for p in positions for f in world.fire)
+            available = set(arterial_cells) - set(world.fire) - {s.pos for s in world.sites.values()}
+            self.assertLessEqual(nearest, max(120, min(distance(p, f) for p in available for f in world.fire)))
+
     def test_seeded_replay_and_every_role_has_a_trace(self):
         replay = simulate(SCENARIO_ID, 47)
         self.assertEqual(replay.frames, self.world.frames)
         self.assertEqual(replay.messages, self.world.messages)
-        self.assertEqual(len(self.world.frames), 49)
+        self.assertGreater(self.world.tick, 48)
+        self.assertIn('end', self.world.frames[-1])
         for profile in PROFILES:
             ticks = [trace.tick for trace in self.world.traces if trace.agent == profile.id]
-            self.assertEqual(ticks, list(range(1, 49)))
+            self.assertEqual(ticks, list(range(1, self.world.tick + 1)))
             self.assertTrue(profile.prompt and profile.perceives and profile.tools)
+
+    def test_complete_and_same_tick_handoff(self):
+        world = simulate(SCENARIO_ID, 47, medical_units=3, rescue_units=3)
+        self.assertEqual(world.frames[-1]['end'], {'reason': 'complete', 'groups': {}})
+        self.assertLess(world.tick, world.limit)
+        self.assertEqual(world.frames[-1]['metrics']['evacuated'], 24)
+        offers = {p.payload.group_id: p.tick for p in world.messages if p.payload.topic == 'pickup_offer'}
+        self.assertTrue(any(p.payload.topic == 'pickup_accepted' and offers[p.payload.group_id] == p.tick
+                            for p in world.messages))
+
+    def test_stalled_and_unreachable(self):
+        world = World(SCENARIO_ID, 47, False)
+        world.tick = 24
+        world.finish_tick()
+        self.assertEqual(world.frames[-1]['end']['reason'], 'stalled')
+        self.assertEqual(self.world.frames[-1]['end']['reason'], 'partial')
+        self.assertIn('No open route', self.world.frames[-1]['end']['groups']['C-03'])
+
+    def test_terminal_retry_and_limit(self):
+        session = self.client.post('/api/sessions', json={'max_ticks': 3}).json()['session']
+        url = f'/api/sessions/{session}/tick'
+        for tick in range(1, 4):
+            result = self.client.post(url, json={'tick': tick}).json()
+        self.assertEqual(result['frame']['end']['reason'], 'limit')
+        self.assertEqual(self.client.post(url, json={'tick': 3}).json(), result)
+        self.assertEqual(self.client.post(url, json={'tick': 4}).status_code, 409)
+        self.assertEqual(self.client.post('/api/sessions', json={'max_ticks': 0}).status_code, 422)
 
     def test_live_conversations_have_valid_routes_and_payloads(self):
         packets = {packet.id: packet for packet in self.world.messages}
@@ -219,6 +261,8 @@ class SimulationTests(unittest.TestCase):
         world = World(SCENARIO_ID, 47, False)
         world.fire.clear()
         world.calls.clear()
+        # Start outside C-01's scan radius so its tick-2 call precedes discovery.
+        world.agents['scout'].pos = world.sites['West Relief Point'].pos
         initial = world.agents['scout'].pos
         scout(world)
         self.assertEqual(world.agents['scout'].pos, initial)

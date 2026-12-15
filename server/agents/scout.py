@@ -13,9 +13,12 @@ def scout(world: World):
             call.status = 'clear'
     pending = [call for call in open_calls if call.status != 'clear']
     active = world.calls.get(world.active_call)
-    target = min(pending, key=lambda call: (-call.priority, len(world.path(agent.pos, call.pos, airborne=True)),
+    def urgency(call):
+        return call.priority + (1 + (world.tick - call.received_tick) // 5 if call.kind == 'civilians' else 0)
+
+    target = min(pending, key=lambda call: (-urgency(call), len(world.path(agent.pos, call.pos, airborne=True)),
                                             call.received_tick, call.id), default=None)
-    if active in pending and target and active.priority >= target.priority:
+    if active in pending and target and urgency(active) >= urgency(target):
         target = active
     if target is None:
         world.active_call = None
@@ -59,5 +62,5 @@ def scout(world: World):
         world.active_call = None
     subject = {'fire': 'fire', 'civilians': 'civilian', 'closure': 'road closure'}[target.kind]
     world.trace(role, f'Investigating {subject}', [f'Reported {subject} at {cell(target.pos)}',
-                f'{len(pending)} open calls before the scan'], 'Respond to the most urgent call, then the nearest among similar calls.',
+                f'{len(pending)} open calls before the scan'], 'Raise the priority of waiting civilian calls and break ties by distance.',
                 f'Investigate {subject} alert', f'{outcome} Sent {len(reports)} new reports.', reports)

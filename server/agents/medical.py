@@ -15,6 +15,15 @@ def medical(world: World, role: str = 'medical'):
         if eligible:
             agent.group_id = max(eligible, key=lambda g: (g.severity, -len(world.path(agent.pos, g.pos)) if world.medical_units > 1 else 0)).id
     if agent.group_id is None:
+        # Stage without claiming a group. A real pickup offer always takes priority.
+        incoming = [world.groups[key] for key in (world.agents[u].group_id for u in world.units.get('rescue', ()))
+                    if key and key not in world.staging and world.path(agent.pos, world.groups[key].pos)]
+        if incoming:
+            target = min(incoming, key=lambda g: (world.pickup_distance(role, g.pos), -g.severity))
+            world.staging.add(target.id)
+            return world.trace(role, 'Staging for pickup', [f'Rescue assigned to {target.id}'],
+                               'Approach an active assignment while waiting for a confirmed handoff.',
+                               f'Stage near {target.id}', world.move(role, target.pos))
         agent.target = None
         return world.trace(role, 'On standby', ['No pickup available'], 'Wait for an extraction handoff.', 'Hold position', 'Unit available.')
     group = world.groups[agent.group_id]

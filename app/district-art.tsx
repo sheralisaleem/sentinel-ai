@@ -71,7 +71,7 @@ export const DistrictArtwork = memo(function DistrictArtwork({ map }: { map: Dis
 
 export const DistrictLabels = memo(function DistrictLabels({ map, scale, top, detailed }: { map: DistrictMap; scale: number; top: number; detailed: boolean }) {
   const campus = map.labels.find(label => label.kind === 'university');
-  const labels = map.labels.filter(({ kind, point: [x, y] }) => kind === 'landmark' || (detailed && (kind === 'road' ||
+  const labels = map.labels.filter(({ kind, point: [x, y] }) => (kind === 'landmark' && y - top > 48 * scale) || (detailed && (kind === 'road' ||
     (kind === 'park' && (!campus || Math.hypot(campus.point[0] - x, campus.point[1] - y) > 45)))));
   return <>
     <g className="hospital-boundary" aria-hidden="true">

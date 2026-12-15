@@ -1,7 +1,7 @@
 export type Role = 'command' | 'scout' | 'medical' | 'fire' | 'logistics' | 'shelter' | 'rescue';
 export type UnitId = Role | `${'medical' | 'rescue'}-${number}`;
-export type Staffing = { medical_units: number; rescue_units: number };
-export const defaultStaffing: Staffing = { medical_units: 1, rescue_units: 1 };
+export type Staffing = { max_ticks?: number; medical_units: number; rescue_units: number };
+export const defaultStaffing: Staffing = { max_ticks: 240, medical_units: 1, rescue_units: 1 };
 export const maxCrews = 3;
 export type Performative = 'inform' | 'request' | 'query' | 'propose' | 'agree' | 'refuse' | 'confirm';
 export const activeScenario = 'johar-town';
@@ -51,6 +51,7 @@ export type DispatchCall = {
   received_tick: number; status: 'queued' | 'investigating' | 'confirmed' | 'clear';
 };
 export type Frame = {
+  end?: { reason: 'complete' | 'partial' | 'stalled' | 'limit' | 'manual'; groups: Record<string, string> };
   tick: number; agents: Partial<Record<UnitId, { pos: Pos; status: string; target: Pos | null; route?: Pos[]; group_id?: string | null }>>;
   fire: { pos: Pos; intensity: number; blocked: boolean; source?: Pos | null }[];
   groups: { id: string; pos: Pos; size: number; severity: number; status: 'trapped' | 'extracted' | 'in_transit' | 'evacuated'; seen: boolean }[];
@@ -65,13 +66,14 @@ export type TickUpdate = { frame: Frame; messages: Message[]; traces: Trace[] };
 export type EvaluationMetric = 'evacuated' | 'exposure' | 'messages' | 'reopened';
 export type Evaluation = Partial<Staffing> & {
   scenario: ScenarioId; origin?: Pos | null; trials: number; means: Record<'full' | 'baseline', Record<EvaluationMetric, number>>;
-  rows: { seed: number; full: Metrics & { exposure: number }; baseline: Metrics & { exposure: number } }[];
+  rows: { seed: number; full: Metrics & { exposure: number; duration: number; reason: string }; baseline: Metrics & { exposure: number; duration: number; reason: string } }[];
 };
 
 export const coordinate = ([x, y]: Pos) => `${String.fromCharCode(65 + y)}${String(x + 1).padStart(2, '0')}`;
 export const tickLabel = (tick: number) => String(tick).padStart(2, '0');
-export function setupQuery({ scenario, seed, origin, medical_units, rescue_units }: RunSetup) {
+export function setupQuery({ scenario, seed, origin, medical_units, rescue_units, max_ticks }: RunSetup) {
   const query = new URLSearchParams({ scenario, seed: String(seed) });
+  if (max_ticks) query.set('max_ticks', String(max_ticks));
   if (origin) query.set('origin', origin.join(','));
   if (medical_units && medical_units !== 1) query.set('medical_units', String(medical_units));
   if (rescue_units && rescue_units !== 1) query.set('rescue_units', String(rescue_units));

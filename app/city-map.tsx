@@ -1,6 +1,8 @@
 'use client';
 
-import { ArrowUpRight, Ban, Crosshair, FlagTriangleRight, GraduationCap, HousePlus, Layers3, LocateFixed, Minus, Plus, Users, X } from 'lucide-react';
+import { Vehicle, RadioLinks } from './vehicles';
+import { Orbit } from './orbit';
+import { Ambulance, Drone, FireExtinguisher, Truck, ArrowUpRight, Ban, Crosshair, FlagTriangleRight, GraduationCap, HousePlus, Layers3, LocateFixed, Minus, Plus, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { AgentKnowledge } from './abm-inspection';
@@ -11,7 +13,7 @@ import { MapDispatch, scoutCall } from './map-dispatch';
 import { coordinate, packetLink, unitRole, type DistrictMap, type Frame, type Pos, type UnitId, type UnitProfile, type Run, type RunSetup, type Scenario } from './model';
 import { cellKey, sameCell, type MissionEvent } from './mission-events';
 import { agentOffsets, civilianMarker, visibleCivilians } from './map-symbols';
-import { mapViewport, responseBounds, type MapCamera } from './map-viewport';
+import { tilt as defaultTilt, mapViewport, responseBounds, type MapCamera } from './map-viewport';
 import { motionProgress, type MotionWindow } from './simulation';
 import { roleIcons } from './ui';
 
@@ -51,6 +53,10 @@ const Environment = memo(function Environment({ map, frame, previous, animate, s
   const priorShelter = new Map(previous?.shelters.map(site => [site.id, site.occupancy]));
   const hospital = map.labels.find(label => label.kind === 'hospital');
   return <g>
+    {frame.fire.filter(f=>f.blocked).map(f=><g key={cellKey(f.pos)} transform={`translate(${junction(map,f.pos).join(' ')})`}>
+      <path d="M-22 -3L-13 -14L2 -12L15 -18L23 6L8 13L-12 10Z" fill="#32170e" opacity=".58"/>
+      <path d="M-12 12h24" stroke="#fff2d9" strokeWidth="3"/><path d="M-12 12h24" stroke="#e75533" strokeWidth="3" strokeDasharray="4 4"/>
+    </g>)}
     <g className="closed-streets">{map.roads.filter(road => closed.has(cellKey(road.a)) || closed.has(cellKey(road.b))).map(road => <path key={roadKey(road.a, road.b)} d={roadPath(map, road)}/>)}</g>
     {frame.fire.filter(cell => cell.blocked).map(({ pos }) => {
       const [x, y] = junction(map, pos);
@@ -61,8 +67,9 @@ const Environment = memo(function Environment({ map, frame, previous, animate, s
     {visibleCivilians(frame).map(group => {
       const [x, y] = civilianMarker(map, group.pos, scale);
       return <g key={group.id} className="civilian-landmark" data-status={group.status} transform={`translate(${x},${y}) scale(${scale})`}>
+        <g className="billboard">
         <rect x="-13" y="-8" width="26" height="16" rx="5"/><Users x={-9} y={-5} size={10} strokeWidth={2.1}/>
-        <text x="5" y="3" textAnchor="middle">{group.size}</text><title>{group.id}, {group.size} civilians {group.status === 'trapped' ? 'at risk' : 'ready for pickup'}</title>
+        <text x="5" y="3" textAnchor="middle">{group.size}</text><title>{group.id}, {group.size} civilians {group.status === 'trapped' ? 'at risk' : 'ready for pickup'}</title></g>
       </g>;
     })}
     {frame.shelters.map(site => {
@@ -73,10 +80,11 @@ const Environment = memo(function Environment({ map, frame, previous, animate, s
       const description = `${site.id} roadside intake, ${site.occupancy} of ${site.capacity} sheltered${receiving ? ', receiving this Medical unit' : ''}`;
       return <g key={site.id} className="shelter-landmark" data-destination={receiving || undefined} role="img" tabIndex={0} aria-label={description}
         transform={`translate(${x},${y}) scale(${scale})`}>
-        {arrivals > 0 && animate && <circle key={frame.tick} r="17" className="shelter-ripple"/>}
+        <g className="billboard">{arrivals > 0 && animate && <circle key={frame.tick} r="17" className="shelter-ripple"/>}
         <rect x="-12" y="-12" width="24" height="24" rx="5" className="shelter-symbol"/><HousePlus x={-7.5} y={-7.5} size={15} strokeWidth={2.1}/>
         <g transform="translate(15 -9)" pointerEvents="none">
           <rect width={named ? 126 : 30} height="18" rx="4" className="shelter-plaque"/>
+          <path d={`M2 17h${(named ? 122 : 26)*site.occupancy/site.capacity}`} stroke="var(--role-shelter)" strokeWidth="3"/>
           <text x={named ? 7 : 15} y="12" textAnchor={named ? 'start' : 'middle'} className="shelter-name">
             {named ? `${site.id} · ${site.occupancy}/${site.capacity}` : `${site.occupancy}/${site.capacity}`}
           </text>
@@ -85,7 +93,7 @@ const Environment = memo(function Environment({ map, frame, previous, animate, s
           <rect width="104" height="22" rx="4" className="shelter-plaque"/>
           <text x="52" y="14" textAnchor="middle" className="shelter-name">{site.id}</text>
         </g>}
-        <title>{description}</title>
+        <title>{description}</title></g>
       </g>;
     })}
   </g>;
@@ -140,11 +148,13 @@ const RouteHistory = memo(function RouteHistory({ map, run, tick, roles, focusRo
   })}</g>;
 });
 
-function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, event, motion, symbolScale, run, showEnvironment, onAgent, destination }: MotionProps & { destination?: Pos }) {
+const mapIcons = { ...roleIcons, scout: Drone, medical: Ambulance, fire: FireExtinguisher, logistics: Truck };
+
+function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, event, motion, symbolScale, run, showEnvironment, onAgent, destination, angle, pitch, signals }: MotionProps & { destination?: Pos; angle?: number; pitch:number; signals?:boolean }) {
   const progress = useTravel(previous, motion);
-  const offsets = useMemo(() => agentOffsets(map, frame, roles, symbolScale, showEnvironment), [map, frame, roles, symbolScale, showEnvironment]);
-  const previousOffsets = useMemo(() => previous ? agentOffsets(map, previous, roles, symbolScale, showEnvironment) : undefined,
-    [map, previous, roles, symbolScale, showEnvironment]);
+  const offsets = useMemo(() => agentOffsets(map, frame, roles, symbolScale, showEnvironment, angle, pitch), [map, frame, roles, symbolScale, showEnvironment, angle, pitch]);
+  const previousOffsets = useMemo(() => previous ? agentOffsets(map, previous, roles, symbolScale, showEnvironment, angle, pitch) : undefined,
+    [map, previous, roles, symbolScale, showEnvironment, angle, pitch]);
   const markers = roles.flatMap(profile => {
     const agent = frame.agents[profile.id];
     if (!agent) return [];
@@ -174,8 +184,21 @@ function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, eve
     {event && !pinnedRole && location && <g className="map-event-location" data-kind={event.kind} transform={`translate(${location[0]},${location[1]}) scale(${symbolScale})`} aria-hidden="true"><circle r="22"/></g>}
     {markers.filter(marker => marker.shifted).map(({ profile, anchor, position }) => <path key={profile.id} className="unit-position-tether"
       style={{ '--unit-color': `var(--role-${profile.role})` } as CSSProperties} d={lineThrough([anchor, position])} aria-hidden="true"/>)}
-    {markers.map(({ profile, agent, position: [x, y] }) => {
-      const Icon = roleIcons[profile.role];
+    {showEnvironment && markers.map(({agent,profile,position}) => {
+      if (agent.status!=='Suppressing'||!agent.target) return null;
+      const [x,y]=junction(map,agent.target);
+      return <path key={profile.id} className="water-jet" d={`M${position.join(' ')} Q${(x+position[0])/2} ${Math.min(y,position[1])-19*symbolScale} ${x} ${y}`}
+        fill="none" stroke="#83dcff" strokeWidth={2.7*symbolScale} strokeDasharray="4 2"/>;
+    })}
+    {signals && <RadioLinks messages={run.messages.filter(m => m.tick===frame.tick)}
+      points={new Map(markers.map(m=>[m.profile.id,m.position]))} scale={symbolScale} progress={progress}/>}
+    {markers.map(({ profile, agent, trail, moved, position: [x, y] }) => {
+      const a=trail.at(-2), b=trail.at(-1)!;
+      const heading=a ? Math.atan2((b[1]-a[1]),b[0]-a[0])*180/Math.PI : 0;
+      const direction=(heading+(angle??0))*Math.PI/180;
+      const yaw=Math.atan2(Math.sin(direction)*(angle===undefined?1:pitch),Math.cos(direction))*180/Math.PI;
+      const vehicle=profile.role!=='command' && profile.role!=='shelter';
+      const Icon = mapIcons[profile.role];
       const active = focusRole === profile.id;
       const exchanging = profile.id === (packet?.sender_unit ?? packet?.sender) || profile.id === (packet?.receiver_unit ?? packet?.receiver);
       const number = profile.id === profile.role ? undefined : profile.id.split('-')[1];
@@ -185,17 +208,21 @@ function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, eve
       const labelWidth = Math.max(34, label.length * 5.5 + 12);
       return <g key={profile.id} className="map-agent" data-role={profile.role} data-unit={profile.id} data-focus={active}
         style={{ '--unit-color': `var(--role-${profile.role})` } as CSSProperties} transform={`translate(${x.toFixed(2)},${y.toFixed(2)}) scale(${symbolScale})`}>
-        <g tabIndex={onAgent ? 0 : undefined} role={onAgent ? 'button' : undefined} aria-label={`${onAgent ? 'Follow ' : ''}${profile.name} at ${coordinate(agent.pos)}`} aria-pressed={onAgent ? pinnedRole === profile.id : undefined}
+        <g className="billboard" tabIndex={onAgent ? 0 : undefined} role={onAgent ? 'button' : undefined} aria-label={`${onAgent ? 'Follow ' : ''}${profile.name} at ${coordinate(agent.pos)}`} aria-pressed={onAgent ? pinnedRole === profile.id : undefined}
           onClick={onAgent ? () => onAgent(profile.id) : undefined} onKeyDown={onAgent ? event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onAgent(profile.id); } } : undefined}>
           {active && <circle r="18" className="unit-focus-ring"/>}
           {exchanging && !active && <circle r="16.5" className="unit-exchange-ring"/>}
-          <circle r="13.3" className="unit-token"/>
-          <Icon x={-7.3} y={-7.3} size={14.6} strokeWidth={2}/>
+          {vehicle ? <>
+            <circle r="15" fill="#061326" fillOpacity=".35"/>
+            <Vehicle role={profile.role} heading={yaw} busy={moved || agent.status==='Suppressing'}/>
+          </> : <><circle r="13.3" className="unit-token"/><Icon x={-7.3} y={-7.3} size={14.6} strokeWidth={2}/></>}
+          {agent.status==='Extracting' || (agent.status==='Transporting' && !moved && aboard)
+            ? <g className="passengers" fill="#ffc96a">{[0,1,2].map(i=><circle key={i} r="2.3" cx={-18-i*5} cy={6-i*3}/>)}</g> : null}
           {number && <g className="crew-number" aria-hidden="true"><circle cx="10" cy="-10" r="5.2"/><text x="10" y="-7.8">{number}</text></g>}
           <title>{profile.name} at {coordinate(agent.pos)}, {agent.status}</title>
         </g>
-        {(active || (!focusRole && aboard)) && <g className="unit-label" pointerEvents="none" transform={`translate(${-labelWidth / 2},-33)`}>
-          <rect width={labelWidth} height="17" rx="4"/><text x={labelWidth / 2} y="11.7" textAnchor="middle">{label}</text>
+        {(active || (!focusRole && aboard)) && <g className="billboard" pointerEvents="none"><g className="unit-label" transform={`translate(${-labelWidth / 2},-33)`}>
+          <rect width={labelWidth} height="17" rx="4"/><text x={labelWidth / 2} y="11.7" textAnchor="middle">{label}</text></g>
         </g>}
       </g>;
     })}
@@ -217,7 +244,7 @@ const MapKnowledge = memo(function MapKnowledge({ map, knowledge, frame, scale }
   </g>;
 });
 
-type CityMapProps = Omit<MotionProps, 'map' | 'symbolScale' | 'showEnvironment'> & {
+type CityMapProps = { cinematic?: boolean; signals?: boolean } & Omit<MotionProps, 'map' | 'symbolScale' | 'showEnvironment'> & {
   district: Scenario; playing: boolean; knowledge?: AgentKnowledge; tracePlaces?: Pos[]; compact?: boolean;
   onClear?: () => void; onEvent?: (event: MissionEvent) => void;
   onOriginChange?: (origin: Pos | null) => void; originDisabled?: boolean;
@@ -225,10 +252,10 @@ type CityMapProps = Omit<MotionProps, 'map' | 'symbolScale' | 'showEnvironment'>
 
 const mapArrows: Record<string, Pos> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-export function CityMap({ district, playing, knowledge, tracePlaces, compact, onOriginChange, originDisabled, ...props }: CityMapProps) {
+export function CityMap({ district, cinematic, signals, playing, knowledge, tracePlaces, compact, onOriginChange, originDisabled, ...props }: CityMapProps) {
   const { map } = district;
   const svg = useRef<SVGSVGElement>(null);
-  const drag = useRef<{ id: number; screen: Pos; center: Pos } | null>(null);
+  const drag = useRef<{ id: number; screen: Pos; center: Pos; orbit?: number } | null>(null);
   const [size, setSize] = useState({ width: map.width, height: map.height });
   const [mapView, setMapView] = useState<MapCamera>();
   const [panning, setPanning] = useState(false);
@@ -238,9 +265,45 @@ export function CityMap({ district, playing, knowledge, tracePlaces, compact, on
   const initial = props.run.frames[0];
   const campus = map.labels.find(label => label.kind === 'university');
   const response = useMemo(() => responseBounds(map, initial, campus?.point), [map, initial, campus]);
-  const camera: MapCamera = mapView ?? { zoom: 1, focus: 'overview' };
+  const [orbit, setOrbit] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const wasFollowing = useRef(false);
+  const [tilt,setTilt] = useState(defaultTilt);
+  const [angle, setAngle] = useState(32);
+  const spatial = orbit && !failed && !knowledge && !placing;
+  const moment = cinematic && props.frame.tick > 1 && props.event?.tick === props.frame.tick ? props.event : undefined;
+  const tracking = props.pinnedRole ?? (cinematic && props.frame.tick ? moment?.actor ?? props.focusRole : undefined);
+  const point = moment?.position || (tracking && props.frame.agents[tracking]?.pos);
+  const location = point && junction(map, point);
+  const tx = location?.[0], ty = location?.[1];
+  useLayoutEffect(() => {
+    if (wasFollowing.current && !tracking && !spatial) setMapView(undefined);
+    wasFollowing.current = !!tracking;
+    if (cinematic && !tracking && props.frame.tick === 0) setMapView({focus:'overview',zoom:1});
+    if (tx === undefined || ty === undefined || compact || placing) return;
+    setMapView({focus:'response', zoom:cinematic ? 1.65 : 1.55, center:[tx,ty]});
+  }, [tx,ty,compact,placing,cinematic,tracking,spatial]);
+  const camera: MapCamera = mapView ?? { zoom: 1, focus: compact ? 'overview' : 'response' };
   const { zoom, focus } = camera;
-  const viewport = mapViewport(map, camera, size, response, campus?.point);
+  const goal = mapViewport(map, camera, size, response, campus?.point);
+  const [viewport, setViewport] = useState(goal);
+  const current = useRef(viewport);
+  useLayoutEffect(() => {
+    const start = current.current;
+    const time = performance.now();
+    const instant = panning || compact || spatial || !tracking || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let raf = 0;
+    function move(now: number) {
+      const t = instant ? 1 : 1 - Math.pow(1-Math.min(1, Math.max(0,now-time)/440),3);
+      const next = {...goal};
+      for (const key of ['x','y','width','height','unit'] as const) next[key] = start[key] + (goal[key]-start[key])*t;
+      current.current = next;
+      setViewport(next);
+      if (t<1) raf = requestAnimationFrame(move);
+    }
+    move(time);
+    return () => cancelAnimationFrame(raf);
+  }, [goal.x,goal.y,goal.width,goal.height,goal.unit,panning,compact,spatial,tracking]);
   const { x, y, width, height, unit } = viewport;
   const center: Pos = [x + width / 2, y + height / 2];
   const picking = placing && !!onOriginChange && !originDisabled && !knowledge;
@@ -249,10 +312,10 @@ export function CityMap({ district, playing, knowledge, tracePlaces, compact, on
   const markedOrigin = picking ? nearestJunction(map, cursor) : props.frame.tick === 0 && !knowledge ? origin : undefined;
   const marker = markedOrigin ? junction(map, markedOrigin) : undefined;
   const smallMap = compact || size.width < 540;
-  const symbolScale = unit * (smallMap ? .76 : 1);
+  const symbolScale = unit * (smallMap ? .76 : 1.16);
   const showDispatch = !compact && !knowledge && !!props.frame.alerts;
   const gutter = Math.max(0, -x / unit);
-  const rails = showDispatch && focus === 'overview' && gutter >= 159;
+  const rails = !spatial && size.height >= 410 && showDispatch && focus === 'overview' && gutter >= 159;
   const call = !props.pinnedRole || props.pinnedRole === 'scout' ? scoutCall(props.frame) : undefined;
   const callPoint = call && junction(map, call.pos);
   const roles = knowledge ? props.roles.filter(role => role.id === knowledge.role) : props.roles;
@@ -294,7 +357,7 @@ export function CityMap({ district, playing, knowledge, tracePlaces, compact, on
 
   function beginPan(event: PointerEvent<SVGSVGElement>) {
     if (picking || compact || event.button !== 0 || !event.isPrimary || (event.target as Element).closest('[role="button"], .shelter-landmark')) return;
-    drag.current = { id: event.pointerId, screen: [event.clientX, event.clientY], center };
+    drag.current = { id: event.pointerId, screen: [event.clientX, event.clientY], center, orbit: spatial && !event.shiftKey ? angle : undefined };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
@@ -310,17 +373,28 @@ export function CityMap({ district, playing, knowledge, tracePlaces, compact, on
     const dy = (start.screen[1] - event.clientY) * unit;
     if (!panning && Math.hypot(dx, dy) < 4 * unit) return;
     setPanning(true);
-    panTo([start.center[0] + dx, start.center[1] + dy]);
+    if (start.orbit !== undefined) {
+      setAngle(Math.round((start.orbit + (event.clientX - start.screen[0])*.35 + 540) % 360 - 180));
+      return;
+    }
+    const a = spatial ? angle * Math.PI/180 : 0;
+    const localY = spatial ? dy/tilt : dy;
+    panTo([start.center[0] + dx*Math.cos(a)+localY*Math.sin(a), start.center[1] - dx*Math.sin(a)+localY*Math.cos(a)]);
   }
 
   function endPan() { drag.current = null; setPanning(false); }
 
-  return <div className="map-frame" data-dispatch-rails={rails}
+  const dispatch = showDispatch && <MapDispatch frame={props.frame} previous={props.previous} playing={playing}
+    onScout={props.onAgent ? () => props.onAgent?.('scout') : undefined}/>;
+  return <div className="map-frame" data-playing={playing} data-spatial={spatial} data-dispatch-rails={rails}
     style={rails ? { '--dispatch-width': `${Math.min(204, gutter - 24)}px` } as CSSProperties : undefined}>
     <div className="map-stage-area">
+    {cinematic && !compact && <div className="film-caption">{props.frame.tick === 0 ? 'Johar Town · District overview' : moment?.title ?? (props.focusRole ? `${props.roles.find(r=>r.id===props.focusRole)?.short} · ${props.frame.agents[props.focusRole]?.status}` : 'District overview')}</div>}
     <div className="map-display" data-map-view={knowledge ? 'agent' : 'city'} data-map-focus={focus}>
-      <svg ref={svg} className="city-map" viewBox={`${x} ${y} ${width} ${height}`} aria-label={`${district.name} street map`} role="group"
-        tabIndex={compact ? undefined : 0} aria-description={picking ? 'Click, or use the arrow keys and Enter to place the fire origin.' : compact ? undefined : 'Drag or use the arrow keys to pan.'}
+      {spatial && <Orbit map={map} view={viewport} angle={angle} tilt={tilt} failed={setFailed}/>}
+      {/* Apply the camera's ground-plane perspective to the north-up vector overlays. */}
+      <svg ref={svg} style={spatial ? {overflow:'visible',transform:`matrix3d(1,0,0,0,0,1,0,${-2*Math.tan(13*Math.PI/180)*Math.sqrt(1-tilt*tilt)/(tilt*size.height)},0,0,1,0,0,0,0,1)`} : undefined} className="city-map" viewBox={`${x} ${y} ${width} ${height}`} aria-label={`${district.name} street map`} role="group"
+        tabIndex={compact ? undefined : 0} aria-description={picking ? 'Click, or use the arrow keys and Enter to place the fire origin.' : compact ? undefined : 'Drag to pan in 2D or orbit in 3D. Shift-drag or use arrows to pan in 3D.'}
         data-pan={!compact} data-panning={panning} data-pick-origin={picking} onPointerDown={beginPan} onPointerMove={movePan} onLostPointerCapture={endPan}
         onClick={event => {
           if (!picking) return;
@@ -342,11 +416,14 @@ export function CityMap({ district, playing, knowledge, tracePlaces, compact, on
             else finishPicking(nearestJunction(map, cursor));
           } else if (offset) panTo([center[0] + offset[0] * width * .13, center[1] + offset[1] * height * .13]);
         }}>
-        <CityBackdrop map={map}/>
+        {!spatial && <CityBackdrop map={map} night={!compact}/>}
+        <g transform={spatial ? `translate(${center.join(' ')}) scale(1 ${tilt}) rotate(${angle}) translate(${-center[0]} ${-center[1]})` : undefined}
+          style={{'--billboard': spatial ? `rotate(${-angle}deg) scaleY(${1/tilt})` : 'none'} as CSSProperties}>
+        {!spatial && <>
         {focus !== 'campus' && <rect className="city-basemap-wash" width={map.width} height={map.height} aria-hidden="true"/>}
-        <DistrictLabels map={map} scale={symbolScale} top={y} detailed={focus === 'campus' && !smallMap}/>
+        <DistrictLabels map={map} scale={symbolScale} top={y} detailed={focus === 'campus' && !smallMap}/></>}
         {layers && (knowledge ? <MapKnowledge map={district.map} knowledge={knowledge} frame={props.frame} scale={symbolScale}/> : <>
-          {!picking && <FireLayer map={district.map} fire={props.frame.fire} previous={props.previous?.fire} motion={props.motion} playing={playing}/>}
+          {!picking && <FireLayer pitch={tilt} angle={spatial ? angle : undefined} map={district.map} fire={props.frame.fire} previous={props.previous?.fire} motion={props.motion} playing={playing}/>}
           <Environment map={district.map} frame={props.frame} previous={props.previous} animate={!!props.motion} scale={symbolScale} destination={destination}/>
           {!picking && call && callPoint && <g className="scout-call-target" key={call.id} data-call-kind={call.kind}
             transform={`translate(${callPoint.join(',')}) scale(${symbolScale})`} aria-hidden="true">
@@ -358,13 +435,14 @@ export function CityMap({ district, playing, knowledge, tracePlaces, compact, on
             return <g className="map-trace-place" key={cellKey(point)} transform={`translate(${x},${y}) scale(${symbolScale})`} aria-hidden="true"><circle r="22"/></g>;
           })}
         </>)}
-        <MovingOverlay {...props} roles={roles} map={district.map} symbolScale={symbolScale} showEnvironment={layers && !knowledge}
+        <MovingOverlay {...props} pitch={tilt} signals={signals && !knowledge && !picking} angle={spatial ? angle : undefined} roles={roles} map={district.map} symbolScale={symbolScale} showEnvironment={layers && !knowledge}
           destination={destination} onAgent={picking ? undefined : props.onAgent}/>
         {marker && markedOrigin && <g className="ignition-marker" data-origin={coordinate(markedOrigin)} transform={`translate(${marker.join(',')}) scale(${unit})`} aria-label={`Fire origin at ${coordinate(markedOrigin)}`} role="img">
           <circle r="12"/><path d="M-16 0h7 M9 0h7 M0-16v7 M0 9v7"/><circle r="3" className="ignition-center"/>
         </g>}
+        </g>
       </svg>
-      <div className="map-compass" aria-label="North"><span>N</span><svg viewBox="0 0 22 26" fill="none" aria-hidden="true"><path d="m11 2 7 20-7-4-7 4Z" stroke="currentColor"/><path d="M11 2v16l-7 4Z" fill="currentColor" fillOpacity=".7"/></svg></div>
+      <div className="map-compass" style={{transform:spatial ? `rotate(${angle}deg)` : undefined}} aria-label="North"><span>N</span><svg viewBox="0 0 22 26" fill="none" aria-hidden="true"><path d="m11 2 7 20-7-4-7 4Z" stroke="currentColor"/><path d="M11 2v16l-7 4Z" fill="currentColor" fillOpacity=".7"/></svg></div>
       {!compact && <div className="map-places">
         <button type="button" onClick={() => setMapView({ focus: 'response', zoom: 1 })} aria-pressed={focus === 'response'}><LocateFixed size={14} aria-hidden="true"/> Response area</button>
         {campus && <button type="button" title={campus.name} onClick={() => setMapView({ focus: 'campus', zoom: 1 })} aria-pressed={focus === 'campus'}><GraduationCap size={15} aria-hidden="true"/> UCP</button>}
@@ -374,6 +452,16 @@ export function CityMap({ district, playing, knowledge, tracePlaces, compact, on
       {onOriginChange && !knowledge && (picking || origin && props.frame.tick === 0) && <div className="ignition-control">
         <span role="status">{picking ? 'Select a map location for a new run.' : origin && `Fire origin at ${coordinate(origin)}`}</span>
         {picking ? <button type="button" onClick={() => setPlacing(false)}>Cancel</button> : <button type="button" disabled={originDisabled} onClick={() => onOriginChange(null)}>Use default</button>}
+      </div>}
+      {!compact && !knowledge && !picking && <div className="orbit-controls">
+        {failed ? <span role="status">3D unavailable · 2D active</span> : <>
+          {spatial && <label title="Drag to orbit. Shift-drag to pan.">Tilt <input type="range" min="45" max="92" value={Math.round(tilt*100)} onChange={e=>setTilt(e.target.valueAsNumber/100)}/></label>}
+          {spatial && <label>Orbit <input type="range" min="-180" max="180" value={angle} onChange={e => setAngle(e.target.valueAsNumber)}/></label>}
+          <button className="button" aria-pressed={spatial} onClick={() => {
+            setOrbit(!spatial);
+            setMapView(spatial ? undefined : {focus:'response',zoom:1});
+          }}>{spatial ? '2D map' : '3D view'}</button>
+        </>}
       </div>}
       {!compact && <div className="map-controls">
         <button aria-label="Zoom in" title="Zoom in" disabled={zoom >= 2.75} onClick={() => setMapView({ ...camera, center, zoom: zoom + .25 })}><Plus size={15} aria-hidden="true"/></button>
@@ -388,7 +476,8 @@ export function CityMap({ district, playing, knowledge, tracePlaces, compact, on
       target={followed.target} run={props.run} onClear={props.onClear}/>
       : props.event && <Callout key={props.event.id} event={props.event} run={props.run} onEvent={props.onEvent}/>)}
     </div>
-    {showDispatch && <MapDispatch frame={props.frame} previous={props.previous} playing={playing}
-      onScout={props.onAgent ? () => props.onAgent?.('scout') : undefined}/>}
+    {rails ? dispatch : dispatch && <details className="dispatch-flyout">
+      <summary>Calls &amp; evacuation</summary>{dispatch}
+    </details>}
   </div>;
 }

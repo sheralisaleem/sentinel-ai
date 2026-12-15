@@ -26,12 +26,12 @@ export function extent(outline: Pos[]) {
 }
 
 const day = {
-  base: ['#c3bc9b', '#b3ae8f'], pavement: '#c6bda9', road: ['#929188', '#838780', '#6b7475'],
+  base: ['#c3bc9b', '#b3ae8f'], pavement: '#c6bda9', road: ['#82867e', '#737c78', '#566669'],
   path: '#c9c3ac', lane: '#ded3aa', fieldLine: '#dee2bd',
   land: { residential: '#b9b19a', campus: '#bfb7a2', university: '#b3cebc', hospital: '#c2b6c9', green: '#9aaf80', field: '#a0b58a', water: '#7eabb5', parking: '#a8aaa1', tree: '#74864d' },
 };
 const night: typeof day = {
-  base: ['#343f36', '#293530'], pavement: '#4b4e45', road: ['#363f40', '#39494b', '#415557'],
+  base: ['#343f36', '#293530'], pavement: '#4b4e45', road: ['#47585f', '#516974', '#627f8d'],
   path: '#51533f', lane: '#b1a379', fieldLine: '#748064',
   land: { residential: '#393e36', campus: '#3c473f', university: '#426258', hospital: '#51495f', green: '#344d36', field: '#435c41', water: '#294c58', parking: '#384743', tree: '#354c31' },
 };

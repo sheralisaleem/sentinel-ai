@@ -47,31 +47,31 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ink: #141c1b;
-  --surface: #202a27;
-  --secondary: #1a2421;
-  --hover: #293732;
-  --border: #35443e;
-  --border-strong: #51655c;
-  --text: #ecf3ed;
-  --fog: #c4d3c9;
-  --muted: #a7bdb0;
-  --mint: #95ddbf;
-  --accent-soft: #293e35;
-  --action: #9dddc4;
+  --ink: #0d151c;
+  --surface: #15212b;
+  --secondary: #101c26;
+  --hover: #203441;
+  --border: #30424f;
+  --border-strong: #526978;
+  --text: #e8eef3;
+  --fog: #c1d1de;
+  --muted: #a2b8c9;
+  --mint: #42d6a4;
+  --accent-soft: #183a36;
+  --action: #42d6a4;
   --action-hover: #b7eed9;
   --action-text: #112c21;
-  --warning: #e9bd77;
+  --warning: #fbbf24;
   --danger: #f3a08c;
   --heat: #e59367;
   --role-command: #9bc3ef;
   --role-scout: #a3dfbe;
-  --role-medical: #8bd1e3;
-  --role-fire: #efad86;
+  --role-medical: #38bdf8;
+  --role-fire: #ff866d;
   --role-logistics: #eac083;
   --role-shelter: #c7b4ed;
   --role-rescue: #e9a5c6;
-  --map-field: #1e2927;
+  --map-field: #14232e;
   --map-water: #253c40;
   --map-water-line: #37575a;
   --map-land: #222f2a;
@@ -85,7 +85,7 @@
   --map-building-0: #32453c;
   --map-building-1: #36483f;
   --map-building-2: #2e4138;
-  --map-marker: #192622;
+  --map-marker: #101c26;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

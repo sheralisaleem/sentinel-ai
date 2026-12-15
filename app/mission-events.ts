@@ -96,12 +96,17 @@ export function indexMission(run: Run) {
     else packets.set(packet.tick, [packet]);
     if (!firstByTopic.has(packet.payload.topic)) firstByTopic.set(packet.payload.topic, packet);
   }
+  const traces = new Map<number,Run['traces']>();
+  for (const trace of run.traces) {
+    if (!traces.has(trace.tick)) traces.set(trace.tick, []);
+    traces.get(trace.tick)!.push(trace);
+  }
   const moments = new Map<number, MissionEvent[]>();
   for (const frame of run.frames.slice(1)) {
     const current = packets.get(frame.tick) ?? [];
     const notable = current.filter(packet => Object.hasOwn(packetKinds, packet.payload.topic));
     notable.sort((a, b) => (packetRank.get(a.payload.topic) ?? Infinity) - (packetRank.get(b.payload.topic) ?? Infinity));
-    const updates = environmentalEvents(frame, run.frames[frame.tick - 1], current, run.traces.filter(trace => trace.tick === frame.tick));
+    const updates = environmentalEvents(frame, run.frames[frame.tick - 1], current, traces.get(frame.tick) ?? []);
     const actions = notable.map(packet => eventFromPacket(packet, frame));
     const lead = notable.filter(packet => packet.payload.topic === 'admission_confirmed' || packet.payload.topic === 'pickup_offer').length;
     const events = [...actions.slice(0, lead), ...updates, ...actions.slice(lead)];

@@ -6,9 +6,10 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, Field
 
 from .catalog import PROFILES, Performative, Role
-from .districts import AIR_LINKS, NETWORKS, SCENARIOS, SPREAD_LINKS, Pos, distance, incident_deployment, nearest_road, point
+from .districts import AIR_LINKS, NETWORKS, SCENARIOS, SPREAD_LINKS, Pos, distance, group_positions, incident_deployment, nearest_road, point
 
-TICKS = 48
+TICKS = 240
+MAX_TICKS = 480
 ACTIVE = ('scout', 'command', 'fire', 'logistics', 'rescue', 'medical', 'shelter')
 BASELINE_ROLES = frozenset(('command', 'scout', 'medical'))
 MAX_CREWS = 3
@@ -113,17 +114,22 @@ class World:
         self.medical_units = medical_units
         self.rescue_units = rescue_units
         self.tick = 0
+        self.limit = TICKS
+        self.last_progress = 0
+        self.staging = set()
+        self.priority_roads = set()
         self.rng = Random(seed)
         settings = SCENARIOS[scenario]
         self.roads, _ = NETWORKS[scenario]
-        self._paths: dict[tuple, dict[Pos, Pos | None]] = {}
+        self._paths: dict[tuple, tuple[dict[Pos, Pos | None], deque[Pos]]] = {}
         self.spread = settings.spread
         ignition = (origin,) if origin is not None else settings.ignition
         self.fire = {pos: 0.67 + self.rng.random() * 0.15 for pos in ignition}
         self.ever_burned = set(self.fire)
         self.fire_sources: dict[Pos, Pos] = {}
+        positions = group_positions(settings, origin)
         self.groups = {f'C-{index:02}': Group(f'C-{index:02}', pos, size, severity)
-                       for index, (pos, (size, severity)) in enumerate(zip(settings.groups, ((5, 3), (4, 2), (3, 1), (4, 2), (5, 3), (3, 1)), strict=True), 1)}
+                       for index, (pos, (size, severity)) in enumerate(zip(positions, ((5, 3), (4, 2), (3, 1), (4, 2), (5, 3), (3, 1)), strict=True), 1)}
         deployment = settings.starting_agents if origin is None else incident_deployment(scenario, origin)
         self.agents = {role: Agent(pos) for role, pos in zip(
             ('command', 'scout', 'medical', 'fire', 'logistics', 'shelter', 'rescue'),
@@ -132,7 +138,7 @@ class World:
         self.sites = {name: Site(pos, capacity) for name, pos, capacity in settings.shelters}
         self.units = {role: (role,) for role in self.agents}
         if not baseline:
-            reserved = {*(agent.pos for agent in self.agents.values()), *settings.groups, *self.fire}
+            reserved = {*(agent.pos for agent in self.agents.values()), *positions, *self.fire}
             staging = [settings.shelters[1][1], settings.shelters[-1][1]]
             for role, count in (('medical', medical_units), ('rescue', rescue_units)):
                 self.units[role] = (role, *(f'{role}-{number}' for number in range(2, count + 1)))
@@ -178,18 +184,20 @@ class World:
     def path(self, start: Pos, target: Pos, airborne=False):
         blocked = frozenset() if airborne else frozenset(pos for pos in self.fire if self.blocked(pos))
         key = (start, airborne, blocked)
-        parents = self._paths.get(key)
-        if parents is None:
-            roads = AIR_LINKS if airborne else self.roads
-            parents = {start: None}
-            queue = deque([start])
-            while queue:
-                current = queue.popleft()
-                for neighbor in roads[current]:
-                    if neighbor not in parents and neighbor not in blocked:
-                        parents[neighbor] = current
-                        queue.append(neighbor)
-            self._paths[key] = parents
+        if target in blocked and target != start:
+            return []
+        # Resume BFS for the next query from this origin. Complete each expanded
+        # junction so that route ties match the exhaustive traversal.
+        if key not in self._paths:
+            self._paths[key] = ({start: None}, deque([start]))
+        parents, queue = self._paths[key]
+        roads = AIR_LINKS if airborne else self.roads
+        while queue and target not in parents:
+            current = queue.popleft()
+            for neighbor in roads[current]:
+                if neighbor not in parents and neighbor not in blocked:
+                    parents[neighbor] = current
+                    queue.append(neighbor)
         if target not in parents:
             return []
         route = [target]
@@ -251,6 +259,7 @@ class World:
 
     def advance_hazard(self):
         self.tick += 1
+        self.staging.clear()
         self._paths.clear()
         for agent in self.agents.values():
             agent.route = ()
@@ -299,6 +308,48 @@ class World:
         self.fire_sources[target] = source
         self.ever_burned.add(target)
 
+    def finish_tick(self):
+        frame = self.snapshot()
+        previous = self.frames[-1]
+        # Do not count patrols, repeated messages, or fire growth as evacuation progress.
+        if (previous['groups'] != frame['groups'] or previous['shelters'] != frame['shelters']
+                or previous['metrics']['reopened'] != frame['metrics']['reopened']
+                or any(agent.pos != previous['agents'][unit]['pos'] for unit, agent in self.agents.items()
+                       if unit_role(unit) in ('medical', 'rescue'))):
+            self.last_progress = self.tick
+        remaining = [g for g in self.groups.values() if g.status != 'evacuated']
+        reason = None
+        if not remaining:
+            reason = 'complete'
+        elif self.tick - self.last_progress >= 24:
+            reason = 'stalled'
+        elif self.tick >= self.limit:
+            reason = 'limit'
+        if reason:
+            reasons = {g.id: self.explain(g) for g in remaining}
+            if reason == 'stalled' and (self.baseline or self.water + self.stock == 0) and all(
+                    'No open route' in detail or 'No shelter space' in detail for detail in reasons.values()):
+                reason = 'partial'
+            frame['end'] = {'reason': reason, 'groups': reasons}
+        self.frames.append(frame)
+
+    def explain(self, group):
+        if not group.seen:
+            return 'Awaiting Scout verification'
+        if group.status == 'in_transit':
+            unit = next(a for key, a in self.agents.items() if key.startswith('medical') and a.group_id == group.id)
+            places = [site for site in self.sites.values()
+                      if site.available + site.reserved.get(group.id, 0) >= group.size]
+            if not places:
+                return 'No shelter space for the whole group'
+            if not any(self.path(unit.pos, site.pos) for site in places):
+                return 'No open route to a shelter with space'
+            return 'In transport or awaiting a reservation'
+        role = 'rescue' if group.status == 'trapped' and not self.baseline else 'medical'
+        if not any(self.path(self.agents[key].pos, group.pos) for key in self.units[role]):
+            return f'No open route from {role.title()} to the group'
+        return f'Waiting for {role.title()} at {cell(group.pos)}'
+
     def snapshot(self):
         return {
             'tick': self.tick,
@@ -318,6 +369,6 @@ class World:
         }
 
     def export(self):
-        return {'scenario': self.scenario, 'seed': self.seed, 'baseline': self.baseline, 'origin': self.origin,
+        return {'max_ticks': self.limit, 'scenario': self.scenario, 'seed': self.seed, 'baseline': self.baseline, 'origin': self.origin,
                 'medical_units': self.medical_units, 'rescue_units': self.rescue_units, 'frames': self.frames,
                 'messages': self.messages, 'traces': self.traces, 'profiles': PROFILES}

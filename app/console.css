@@ -1,0 +1,96 @@
+/* Keep playback inside the first desktop viewport, including when zoomed. */
+@media (min-width:901px) {
+  .workspace .ops-console { --stage-height: max(310px, calc(100dvh - 352px)); }
+  .workspace .ops-hud { grid-template-columns: 1fr auto 1fr; }
+  .workspace .ops-console.is-presenting { --stage-height: max(290px, calc(100dvh - 428px)); }
+  .workspace .ops-console:fullscreen { --stage-height: calc(100dvh - 268px); }
+  .workspace .presenter-shell:fullscreen .ops-console { --stage-height: calc(100dvh - 355px); }
+  .workspace .ops-console:fullscreen, .workspace .presenter-shell:fullscreen {
+    background:var(--surface); overflow:auto; align-content:start; border-radius:0;
+  }
+  .workspace .ops-console[data-collapsed=true] .ops-stage { grid-template-columns:1fr; grid-template-areas:"map"; }
+  .workspace .ops-readings dd, .workspace .ops-objective strong { font-size:27px }
+  .workspace :is(.ops-readings dt,.ops-objective > div > span,.squad-unit,.ops-milestones button,.ops-legend span,.map-perspective button,.director-auto,.playback button,.decision-more summary,.nav-link) {font-size:13px}
+  .workspace .ops-legend { gap:12px }
+  .workspace .ops-transport { border-bottom:0; padding-bottom:4px; min-height:52px }
+  .workspace .ops-milestones { background:var(--surface); padding-top:0; min-height:37px }
+  .workspace .presenter-caption h3 {font-size:clamp(23px,1.7vw,34px);line-height:1.17}
+  .workspace .presenter-caption p {font-size:17px}
+  .workspace .ops-director {overflow:auto}
+  .workspace .ops-squad { margin-top:auto }
+  .workspace .director-content { min-height:135px }
+}
+@media (min-width:901px) and (max-width:1199px) {
+  .workspace .ops-hud {grid-template-columns:1fr auto auto; gap:10px}
+  .workspace .ops-status,.workspace .ops-objective > :last-child:not(:nth-child(2)) {display:none}
+  .workspace .ops-legend span {font-size:11px}
+}
+.workspace .ops-director[hidden] {display:none}
+.seek-track {flex:1;position:relative;display:flex;align-items:center;min-width:90px}
+.seek-track i {position:absolute;width:7px;height:7px;background:var(--mint);top:-10px;transform:translateX(-50%) rotate(45deg);pointer-events:none}
+.workspace .decision-steps {gap:0}
+.workspace .decision-steps > div {position:relative;padding:5px 0 6px 14px;grid-template-columns:65px 1fr;border-left:1px solid var(--border-strong)}
+.decision-steps > div:before {content:"";position:absolute;left:-4px;top:11px;width:7px;height:7px;background:var(--unit-color);border-radius:50%}
+.trace-links, .trace-links a {display:flex;align-items:center;gap:5px}
+.trace-links {gap:15px;margin-top:8px;color:var(--mint);font-weight:600;font-size:13px}
+.trace-links a:hover {text-decoration:underline}
+.orbit-controls,.dispatch-flyout {position:absolute;bottom:13px;right:155px;background:var(--surface);border-radius:6px;color:var(--text);font-size:12px}
+.orbit-controls,.orbit-controls label {display:flex;align-items:center;gap:8px}
+.orbit-controls label {padding-left:10px}
+.orbit-controls input {accent-color:var(--mint);width:100px}
+.orbit-controls .button,.dispatch-flyout summary {min-height:33px;padding:7px 10px}
+.dispatch-flyout {left:12px;bottom:42px;right:auto;display:flex;flex-direction:column-reverse}
+.dispatch-flyout summary {cursor:pointer;font-weight:600;border:1px solid var(--border-strong);border-radius:5px}
+.dispatch-flyout .map-dispatch {width:420px;box-shadow:0 8px 25px #0002}
+.orbit-loading {position:absolute;inset:45% 30%;text-align:center}
+.map-frame .billboard {transform:var(--billboard);transform-origin:0 0}
+.policy-fork {display:grid;grid-template-columns:1fr 1fr;max-width:740px;margin:12px auto 18px;text-align:center;font-size:13px}
+.policy-fork strong {grid-column:1/-1;color:var(--role-color);padding:8px}
+.policy-fork span {position:relative;padding:16px 4px 0}
+.policy-fork span:before {content:"";position:absolute;width:50%;height:10px;top:0;right:0;border-top:1px solid var(--role-color);border-left:1px solid var(--role-color)}
+.policy-fork span:last-child:before {left:0;transform:scaleX(-1)}
+.policy-fork b {margin-right:6px;color:var(--role-color)}
+@media (max-width:1550px) {
+  .workspace .squad-coordinate svg {display:none}
+  .workspace .squad-unit {font-size:12px;gap:3px}
+}
+@media (max-width:1280px) {
+  .workspace .squad-unit .squad-coordinate {display:none}
+}
+.map-frame[data-spatial=true] .map-display {background:var(--map-field)}
+.map-frame .city-render-layer {filter:saturate(.68)}
+:root[data-theme=dark] .map-frame .city-basemap-wash {fill:#102337;opacity:.32}
+.map-frame .planned-route {stroke-width:3.5;stroke-dasharray:8 6;filter:drop-shadow(0 1px 1px var(--surface))}
+.map-frame .civilian-landmark[data-status=extracted] rect {stroke:var(--role-rescue);stroke-width:2}
+@media (prefers-reduced-motion:no-preference) {
+  .map-frame[data-playing=true] .planned-route {animation:advance-route .65s linear infinite}
+  .map-frame[data-playing=true] .map-agent[data-role=scout] .unit-token {animation:flight 1.8s ease-in-out infinite}
+  .workspace .squad-unit,.workspace .flow-lane {transition:background-color .2s,border-color .2s}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ops-readings dd {animation:reading-arrival .3s ease-out}
+}
+@keyframes reading-arrival {from {opacity:.55; transform:translateY(3px)}}
+@keyframes advance-route {to {stroke-dashoffset:-14}}
+@keyframes flight {50% {stroke-width:3.5}}
+.trial-summary {display:grid;grid-template-columns:repeat(4,1fr);gap:15px;padding:18px 20px;background:var(--surface);border-radius:10px;font-variant-numeric:tabular-nums}
+.trial-summary dt,.trial-summary small {font:500 13px Inter;color:var(--fog)}
+.trial-summary dd {font:700 30px var(--display)}
+.trial-summary span {font-size:13px;color:var(--muted)}
+.trial-summary [data-tone=gain] {color:var(--mint)}
+.trial-summary [data-tone=loss] {color:var(--danger)}
+.trial-caption {margin:10px 0 16px;color:var(--fog)}
+.network-graph {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:36px;padding:18px;background:var(--secondary);margin-bottom:20px}
+.network-graph > strong {grid-area:1/2;position:relative;color:var(--role-color)}
+.network-graph a,.network-graph > strong {display:flex;align-items:center;gap:7px;padding:9px;background:var(--surface);border:1px solid var(--border);border-radius:6px}
+.network-graph a {position:relative;margin-top:6px;font-size:13px}
+.network-graph a:hover {border-color:var(--mint);color:var(--mint)}
+.network-graph a > svg:last-child {position:absolute;right:-27px;color:var(--mint)}
+.network-graph div:nth-child(2) a > svg:last-child {left:-27px}
+.network-graph > strong:before,.network-graph > strong:after {content:"";position:absolute;top:50%;width:16px;border-top:1px solid var(--mint);right:100%}
+.network-graph > strong:after {left:100%}
+.workspace .reference-decision ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:20px;padding:0;list-style:none}
+.workspace .reference-decision li {position:relative;margin:0;padding:12px;background:var(--secondary);border-top:2px solid var(--role-color)}
+.reference-decision li:not(:last-child):after {content:"→";position:absolute;left:calc(100% + 3px);top:40%;color:var(--role-color)}
+.workspace .flow-lane[data-active=true] {box-shadow:inset 0 -3px var(--lane-color)}
+.workspace .flow-context {font-size:14px;font-weight:600}

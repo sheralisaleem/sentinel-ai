@@ -40,7 +40,7 @@ DECISION_FLOW: dict[Role, tuple[tuple[str, str], ...]] = {
         ('Verify and report', 'Send newly observed groups, fires and closures to Command. Resolve matching calls during the scan.'),
     ),
     'medical': (
-        ('Choose a pickup', 'Keep a reachable pickup or claim the highest-severity eligible group within reach. Let a closer available Medical unit take the case when present.'),
+        ('Choose a pickup', 'Stage near active rescues when idle. Keep a reachable pickup or claim the highest-severity eligible group within reach. Let a closer available Medical unit take the case when present.'),
         ('Collect the group', 'Follow open roads to the pickup, read the simulated triage card, and ask Shelter for enough places.'),
         ('Confirm a destination', 'Wait for a reservation and retry a declined request after three ticks. In the baseline run, choose a reachable shelter directly.'),
         ('Complete the handoff', 'Request a new reservation from the current location if the assigned route closes. Count the group after arrival.'),
@@ -51,17 +51,17 @@ DECISION_FLOW: dict[Role, tuple[tuple[str, str], ...]] = {
         ('Suppress and report', 'Spend one water unit from the adjacent junction and notify Command if the road reopens.'),
     ),
     'logistics': (
-        ('Get in position', 'In custom runs, follow Suppression at a distance after its first water use. Accept a refill request when stock is available.'),
+        ('Get in position', 'Follow Suppression at a distance after its first water use. Accept a refill request when stock is available.'),
         ('Find the fire crew', 'Route to the crew’s current junction or a reachable neighboring junction.'),
         ('Deliver water', 'Transfer enough water to fill the tank, limited by remaining stock, and confirm the delivery.'),
     ),
     'shelter': (
         ('Read the capacity request', 'Use the group size and Medical’s current location to look for a reachable shelter with enough space.'),
-        ('Reserve the nearest option', 'Release the group’s earlier reservation when rebooking, then use the shortest open route to a shelter with space.'),
+        ('Reserve a reachable option', 'Release the group’s earlier reservation when rebooking, then weigh travel time and fire along open routes to shelters with space.'),
         ('Confirm the arrival', 'When the group’s status changes to evacuated, send Medical one admission confirmation.'),
     ),
     'rescue': (
-        ('Choose an assignment', 'Keep a reachable assignment or claim an unassigned group. Let a closer available Rescue crew take new cases. In custom runs a closer urgent group can take priority.'),
+        ('Choose an assignment', 'Keep a reachable assignment or claim an unassigned group. Let a closer available Rescue crew take new cases. Switch to a closer urgent case or save five steps at equal urgency.'),
         ('Reach the group', 'Follow open roads to the chosen group and check again on the next tick if all routes close.'),
         ('Hand off to Medical', 'Mark the group as extracted and send Medical its location, size, and severity for pickup.'),
     ),
@@ -104,8 +104,8 @@ ACTION_REFERENCES: dict[Role, dict[str, tuple[str, str, str]]] = {
                            'if world.refill is None and world.water <= 1:', 'evidence.append(world.refill.id)'),
     },
     'logistics': {
-        'Stage near Suppression': ('Move nearer to the fire crew after its first water use in a custom run.',
-                                   'if world.origin is not None', "'Stage near Suppression', world.move"),
+        'Stage near Suppression': ('Move nearer to the fire crew after its first water use.',
+                                   'if world.water == 2', "'Stage near Suppression', world.move"),
         'Agree or refuse': ('Accept a new refill request when water remains in reserve, or decline it.',
                             'if world.logistics_job != request:', "'refill_accepted', reply=request).id)"),
         'Route on roads': ('Find an open route to the crew or a junction next to it.',
@@ -114,7 +114,7 @@ ACTION_REFERENCES: dict[Role, dict[str, tuple[str, str, str]]] = {
                             'amount = min(world.stock, 3 - world.water)', "reply=request, amount=amount, location=recipient).id)"),
     },
     'shelter': {
-        'Reserve places': ('Replace an earlier reservation with places at the closest reachable shelter.',
+        'Reserve places': ('Replace an earlier reservation with places at the reachable shelter with the shortest low-risk route.',
                            'for site in world.sites.values():', 'site.reserved[group.id] = group.size'),
         'Report destination': ('Tell Medical where to go, or explain that no shelter can take the group.',
                                'if candidates:', "reply=request, group_id=group.id, reason='Capacity or route constraint')"),
