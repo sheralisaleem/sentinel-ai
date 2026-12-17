@@ -6,11 +6,11 @@ def logistics(world: World):
     agent = world.agents[role]
     observed = [f'{world.stock} units in reserve', f'{int(world.refill is not None)} active refill requests']
     if world.refill is None:
-        if world.water == 2 and world.stock:
+        if world.water <= 2 and world.stock:
             recipient = world.agents['fire'].pos
             route = world.path(agent.pos, recipient)
             if len(route) > 2:
-                return world.trace(role, 'Staging supplies', observed, 'Follow at a distance after the first water use.',
+                return world.trace(role, 'Staging supplies', observed, 'Shadow Suppression whenever water drops below full so refills arrive rapidly.',
                                    'Stage near Suppression', world.move(role, recipient))
         agent.target = None
         return world.trace(role, 'On standby', observed, 'Wait for a refill request.', 'Hold position', 'Truck available.')

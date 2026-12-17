@@ -1,22 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import { Maximize, Minimize, PanelRight, ArrowRight, ArrowUpRight, Ban, Check, ChevronDown, Crosshair, Flag, Flame, FlagTriangleRight, HousePlus, Map as MapIcon, MonitorPlay, Radio, Route, ScanLine, Truck, Users } from 'lucide-react';
+import { Maximize, Minimize, PanelRight, ArrowRight, ArrowUpRight, Ban, Check, ChevronDown, Crosshair, Eye, Flag, Flame, FlagTriangleRight, HousePlus, Map as MapIcon, MonitorPlay, Radio, Route, ScanLine, Sparkles, Truck, Users } from 'lucide-react';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { agentKnowledge, outcomeSteps, packetLocation, turningPoints } from './abm-inspection';
 import { CityMap } from './city-map';
 import { soundFireAlert } from './fire-alert';
-import { AgentInbox, OutcomeInspector } from './mission-inspector';
-import { cellKey, directorRole, indexMission, sameCell, type EventKind, type MissionEvent } from './mission-events';
-import { agentLink, coordinate, packetLink, setupQuery, tickLabel, unitProfiles, type Catalog, type Frame, type Pos, type UnitId, type UnitProfile, type Run, type Trace } from './model';
+import { AgentInbox, LiveCommsFeed, OutcomeInspector } from './mission-inspector';
+import { cellKey, directorRole, eventFromPacket, indexMission, sameCell, type EventKind, type MissionEvent } from './mission-events';
+import { agentLink, coordinate, packetLink, setupQuery, tickLabel, unitProfiles, type Catalog, type Frame, type Message, type Pos, type UnitId, type UnitProfile, type Run, type Trace } from './model';
 import { Report, Resources, endings } from './report';
 import { Playback } from './playback';
 import { Presenter, PresenterChapters, PresenterNarration } from './presenter';
 import { presenterStory } from './presenter-story';
 import { RunTrends } from './run-trends';
 import { SimulationProvider, useSimulation } from './simulation';
-import { RoleIcon } from './ui';
+import { MessageBadge, RoleIcon } from './ui';
 import './operations.css';
+
+type DirectorTab = 'mission' | 'comms' | 'squad';
 
 const eventIcons: Record<EventKind, typeof Flame> = { fire: Flame, safety: HousePlus, rescue: Crosshair, dispatch: Radio, supply: Truck };
 
@@ -44,10 +46,17 @@ function SpotlitEvent({ event, run, roles, onTrace }: { event: MissionEvent; run
   const sender = roles.find(profile => profile.id === (event.packet?.sender_unit ?? event.packet?.sender));
   const receiver = roles.find(profile => profile.id === (event.packet?.receiver_unit ?? event.packet?.receiver));
   return <div className="director-event" data-kind={event.kind}>
-    <span className="event-category"><Icon size={15} aria-hidden="true"/>{event.label}</span>
+    <div className="event-category-row">
+      <span className="event-category"><Icon size={15} aria-hidden="true"/>{event.label}</span>
+      {event.packet && <MessageBadge type={event.packet.type}/>}
+    </div>
     <h3>{event.title}</h3>
     {event.detail && <p>{event.detail}</p>}
-    {sender && receiver && <p>{sender.short} <ArrowRight size={12} aria-hidden="true"/><span className="sr-only">to</span> {receiver.short}</p>}
+    {sender && receiver && <div className="spotlit-route" aria-label={`${sender.short} to ${receiver.short}`}>
+      <span className="spotlit-actor"><RoleIcon profile={sender} size={20}/>{sender.short}</span>
+      <ArrowRight size={13} aria-hidden="true"/>
+      <span className="spotlit-actor"><RoleIcon profile={receiver} size={20}/>{receiver.short}</span>
+    </div>}
     <div className="outcome-links">
       {event.packet && <Link className="director-link" href={packetLink(event.packet.id, run)}>Open exchange <ArrowUpRight size={13} aria-hidden="true"/></Link>}
       <button type="button" className="director-link trace-trigger" onClick={onTrace}>Trace outcome</button>
@@ -83,41 +92,81 @@ function UnitDecision({ profile, frame, previous, trace, run, triage, focused, s
       {destination && <span className="decision-goal"><FlagTriangleRight size={12} aria-hidden="true"/> Goal <b>{destination}</b></span>}
     </div>
     {trace ? <>
+      <div className="decision-rule-pill"><Sparkles size={13} aria-hidden="true"/><span>{trace.rule}</span></div>
       <dl className="decision-steps">
         {focused && trace.observations.length > 0 && <div><dt>Observed</dt><dd>{trace.observations[0]}</dd></div>}
-        {focused && <div><dt>Rule</dt><dd>{trace.rule}</dd></div>}
         <div><dt>Decision</dt><dd>{trace.action}</dd></div>
         <div><dt>Result</dt><dd>{trace.outcome}</dd></div>
       </dl>
+      {!!trace.evidence.length && <div className="decision-evidence" aria-label="Evidence">{trace.evidence.map(id => id.startsWith('MSG-')
+        ? <Link key={id} className="map-chip" href={packetLink(id, run)}>{id}<ArrowUpRight size={11} aria-hidden="true"/></Link>
+        : <span key={id} className="map-chip" title={Object.values(triage).find(card => card.id === id)?.description}>{id}</span>)}</div>}
       {focused && <div className="trace-links">
         <Link href={agentLink(profile.role)}>View policy <ArrowUpRight size={13}/></Link>
         {trace.evidence.filter(id => id.startsWith('MSG-')).slice(0, 1).map(id => <Link key={id} href={packetLink(id, run)}>View exchange <ArrowUpRight size={13}/></Link>)}
       </div>}
-      {(!focused || trace.observations.length > 1 || trace.evidence.length > 0) && <details className="decision-more" key={`${profile.id}:${showObservations}`} open={showObservations || undefined}>
-        <summary>{focused ? 'Supporting evidence' : 'Why this decision'} <ChevronDown size={14} aria-hidden="true"/></summary>
-        {!focused && <p>{trace.rule}</p>}
-        {trace.observations.length > (focused ? 1 : 0) && <ul>{trace.observations.slice(focused ? 1 : 0).map(observation => <li key={observation}>{observation}</li>)}</ul>}
-        {!!trace.evidence.length && <div className="decision-evidence" aria-label="Evidence">{trace.evidence.map(id => id.startsWith('MSG-')
-          ? <Link key={id} className="map-chip" href={packetLink(id, run)}>{id}<ArrowUpRight size={11} aria-hidden="true"/></Link>
-          : <span key={id} className="map-chip" title={Object.values(triage).find(card => card.id === id)?.description}>{id}</span>)}</div>}
+      {trace.observations.length > (focused ? 1 : 0) && <details className="decision-more" key={`${profile.id}:${showObservations}`} open={showObservations || undefined}>
+        <summary>Observations ({trace.observations.length}) <ChevronDown size={14} aria-hidden="true"/></summary>
+        <ul>{trace.observations.map(observation => <li key={observation}>{observation}</li>)}</ul>
       </details>}
     </> : focused && <p className="director-note">The agent makes its first decision when the run starts.</p>}
   </div>;
 }
 
-function Squad({ roles, frame, previous, focus, follow, onSelect }: {
-  roles: UnitProfile[]; frame: Frame; previous?: Frame; focus?: UnitId; follow?: UnitId; onSelect: (role: UnitId) => void;
+function unitTone(status: string): 'active' | 'alert' | 'complete' | 'standby' {
+  if (/^(Suppressing|Extracting|Transporting|Investigating|Resupplying|Delivered)/i.test(status)) return 'active';
+  if (/^(Awaiting|Replanning|Out of stock)/i.test(status)) return 'alert';
+  if (/^(Handoff complete)/i.test(status)) return 'complete';
+  return 'standby';
+}
+
+function unitResourceTag(profile: UnitProfile, frame: Frame): string | undefined {
+  const agent = frame.agents[profile.id];
+  if (!agent) return undefined;
+  if (profile.role === 'fire') return `Water ${frame.metrics.water}/3`;
+  if (profile.role === 'logistics') return `Stock ${frame.metrics.stock}/18`;
+  if (profile.role === 'shelter') {
+    const occ = frame.shelters.reduce((s, site) => s + site.occupancy, 0);
+    const cap = frame.shelters.reduce((s, site) => s + site.capacity, 0);
+    return `Beds ${occ}/${cap}`;
+  }
+  if (profile.role === 'medical' && agent.group_id) return `Carrying ${agent.group_id}`;
+  if (profile.role === 'rescue' && agent.group_id) return `Group ${agent.group_id}`;
+  return undefined;
+}
+
+function Squad({ roles, frame, previous, focus, follow, knowledgeRole, onSelect, onInspectBeliefs }: {
+  roles: UnitProfile[]; frame: Frame; previous?: Frame; focus?: UnitId; follow?: UnitId; knowledgeRole?: UnitId;
+  onSelect: (role: UnitId) => void; onInspectBeliefs: (role: UnitId) => void;
 }) {
-  return <section className="ops-squad" aria-label="Response team">
-    <h3>Response team <span>{roles.length}</span></h3>
-    <div className="squad-list">{roles.map(profile => {
+  return <section className="ops-squad-cards" aria-label="Response team">
+    <div className="squad-card-list">{roles.map(profile => {
       const agent = frame.agents[profile.id];
       const old = previous?.agents[profile.id];
       const moved = agent && old && !sameCell(agent.pos, old.pos);
       if (!agent) return null;
-      return <button key={profile.id} type="button" className="squad-unit" data-focus={focus === profile.id} aria-pressed={follow === profile.id} onClick={() => onSelect(profile.id)} aria-label={`Follow ${profile.name}`}>
-        <RoleIcon profile={profile} size={26}/><span>{profile.short}</span><small title={agent.status}>{agent.status}</small><span className="squad-coordinate">{moved && <ArrowRight size={12} aria-hidden="true"/>}{coordinate(agent.pos)}</span>
-      </button>;
+      const tone = unitTone(agent.status);
+      const tag = unitResourceTag(profile, frame);
+      const isFocused = focus === profile.id;
+      const isFollowed = follow === profile.id;
+      const isBelief = knowledgeRole === profile.id;
+      return <div key={profile.id} className="squad-card" data-focus={isFocused} data-followed={isFollowed}
+        style={{ '--unit-color': `var(--role-${profile.role})` } as CSSProperties}>
+        <button type="button" className="squad-card-main" aria-pressed={isFollowed} onClick={() => onSelect(profile.id)} aria-label={`Follow ${profile.name}`}>
+          <div className="squad-card-top">
+            <RoleIcon profile={profile} size={28}/>
+            <span className="squad-card-name">{profile.short}</span>
+            <span className="squad-coordinate">{moved && <ArrowRight size={11} aria-hidden="true"/>}{coordinate(agent.pos)}</span>
+          </div>
+          <div className="squad-card-bottom">
+            <span className="squad-status-pill" data-tone={tone}><i aria-hidden="true"/>{agent.status}</span>
+            {tag && <span className="squad-meta-tag">{tag}</span>}
+          </div>
+        </button>
+        <button type="button" className="icon-button squad-eye-btn" aria-pressed={isBelief}
+          title={`Inspect ${profile.short} beliefs (Agent view)`} aria-label={`Inspect ${profile.short} beliefs`}
+          onClick={() => onInspectBeliefs(profile.id)}><Eye size={14} aria-hidden="true"/></button>
+      </div>;
     })}</div>
   </section>;
 }
@@ -139,8 +188,11 @@ function MissionBoard({ catalog, run, frame, presenting, recording, onStartDemo 
   const [pinnedEvent, setPinnedEvent] = useState<MissionEvent>();
   const [traceRoot, setTraceRoot] = useState<MissionEvent>();
   const [agentView, setAgentView] = useState(false);
+  const [directorTab, setDirectorTab] = useState<DirectorTab>('mission');
   const { moments, checkpoints } = useMemo(() => indexMission(run), [run]);
   const { tick, metrics } = frame;
+  const commsUpToTick = useMemo(() => run.messages.filter(m => m.tick <= tick).length, [run.messages, tick]);
+  const hasTickComms = useMemo(() => run.messages.some(m => m.tick === tick), [run.messages, tick]);
   const story = useMemo(() => presenting ? presenterStory(run, tick) : undefined, [presenting, run, tick]);
   const previous = run.frames[tick - 1];
   const district = catalog.scenarios.find(item => item.id === run.scenario);
@@ -195,7 +247,29 @@ function MissionBoard({ catalog, run, frame, presenting, recording, onStartDemo 
     setTraceRoot(undefined);
     setCollapsed(false);
     setFollow(role);
+    setDirectorTab('mission');
     setCinema(false);
+  }
+
+  function inspectAgentBeliefs(role: UnitId) {
+    setPinnedEvent(undefined);
+    setTraceRoot(undefined);
+    setCollapsed(false);
+    setFollow(role);
+    setAgentView(true);
+    setDirectorTab('mission');
+    setCinema(false);
+  }
+
+  function selectPacketFromFeed(packet: Message) {
+    const evt = eventFromPacket(packet, run.frames[packet.tick]);
+    setFollow(undefined);
+    setAgentView(false);
+    setCollapsed(false);
+    setPinnedEvent(evt);
+    setTraceRoot(undefined);
+    setDirectorTab('mission');
+    go(packet.tick);
   }
 
   function selectEvent(next: MissionEvent, openTrace = false) {
@@ -279,10 +353,22 @@ function MissionBoard({ catalog, run, frame, presenting, recording, onStartDemo 
         <header className="ops-panel-header director-heading"><h2><Radio size={16} aria-hidden="true"/> {story ? 'Handoffs' : 'Mission director'}</h2>
           {!story && <button type="button" aria-pressed={!follow} className="director-auto" onClick={autoDirect}><ScanLine size={13} aria-hidden="true"/> Auto focus</button>}</header>
         <Resources frame={frame}/>
+        {!story && !showTrace && <nav className="director-tabs" role="tablist" aria-label="Mission director views">
+          <button type="button" role="tab" aria-selected={directorTab === 'mission'} onClick={() => setDirectorTab('mission')}>Mission</button>
+          <button type="button" role="tab" aria-selected={directorTab === 'comms'} onClick={() => setDirectorTab('comms')}>
+            Comms{hasTickComms && <i className="tab-live-dot" aria-hidden="true"/>}<span>{commsUpToTick}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={directorTab === 'squad'} onClick={() => setDirectorTab('squad')}>
+            Squad<span>{roles.length}</span>
+          </button>
+        </nav>}
         <div className="director-content">
           {showTrace ? <OutcomeInspector outcome={showTrace} steps={steps} selected={selected} run={run} roles={catalog.roles}
             onSelect={selectTraceStep} onClose={() => setTraceRoot(undefined)} openEvidenceInNewTab={!!story}/> : story ?
-            <PresenterNarration story={story} complete={complete} run={run} roles={catalog.roles} onTrace={item => selectEvent(item, true)}/> : debrief ? <div className="director-event ops-debrief" data-kind="safety">
+            <PresenterNarration story={story} complete={complete} run={run} roles={catalog.roles} onTrace={item => selectEvent(item, true)}/> :
+            directorTab === 'comms' ? <LiveCommsFeed run={run} roles={roles} tick={tick} frame={frame} onSelectPacket={selectPacketFromFeed}/> :
+            directorTab === 'squad' ? <Squad roles={roles} frame={frame} previous={previous} focus={focus} follow={follow} knowledgeRole={knowledge?.role} onSelect={selectAgent} onInspectBeliefs={inspectAgentBeliefs}/> :
+            debrief ? <div className="director-event ops-debrief" data-kind="safety">
             <span className="event-category"><Flag size={15} aria-hidden="true"/> After-action report</span><h3>{metrics.evacuated} people reached safety</h3>
             <p>{rest ? `${rest} people remained in the district at the end of the run.` : 'Everyone in the district reached shelter.'}</p>
             <dl><div><dt>Roads reopened</dt><dd>{metrics.reopened}</dd></div><div><dt>Fire sites active</dt><dd key={metrics.hazards}>{metrics.hazards}</dd></div></dl>
@@ -301,7 +387,6 @@ function MissionBoard({ catalog, run, frame, presenting, recording, onStartDemo 
             {!follow && <RecentSignals events={signals} onSelect={selectEvent}/>}
           </>}
         </div>
-        {!story && !showTrace && <Squad roles={roles} frame={frame} previous={previous} focus={focus} follow={follow} onSelect={selectAgent}/>}
       </aside>
     </div>
     <div className="ops-transport"><Playback milestones={checkpoints.flatMap(({event}) => event ? [event.tick] : [])}/></div>

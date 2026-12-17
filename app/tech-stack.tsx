@@ -1,0 +1,572 @@
+'use client';
+
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Box,
+  Code2,
+  Cpu,
+  Database,
+  FileCode2,
+  Globe2,
+  Layers,
+  Map as MapIcon,
+  Network,
+  Radio,
+  Server,
+  ShieldCheck,
+  type LucideIcon,
+} from 'lucide-react';
+import Link from 'next/link';
+import { useState, type CSSProperties } from 'react';
+import { agentLink, msgColors, type Performative, type Role } from './model';
+import { RoleIcon } from './ui';
+import './tech-stack.css';
+
+interface PipelineStage {
+  id: string;
+  step: number;
+  title: string;
+  shortTitle: string;
+  subtitle: string;
+  icon: LucideIcon;
+  summary: string;
+  files: string[];
+  responsibilities: string[];
+  contracts: string[];
+}
+
+const PIPELINE_STAGES: PipelineStage[] = [
+  {
+    id: 'geospatial',
+    step: 1,
+    title: 'Geospatial Data Pipeline',
+    shortTitle: 'Geospatial ETL',
+    subtitle: 'OSM + Microsoft Footprints',
+    icon: Globe2,
+    summary:
+      'Transforms real Johar Town, Lahore road networks and Microsoft Global ML Building Footprints into a compact, projected simulation graph and 3D renderable geometry bundle.',
+    files: [
+      'scripts/import_johar_town.py',
+      'scripts/import_johar_buildings.py',
+      'public/maps/johar-town.json',
+      'public/maps/johar-town-buildings.json',
+    ],
+    responsibilities: [
+      'Projects 3,751 road junctions, 5,097 navigable road edges, and 2,038 categorized street polylines.',
+      'Combines 540 traced OSM buildings with 14,468 detected footprints (15,008 total structures).',
+      'Encodes 50 land-use parcels (UCP campus, Shaukat Khanum hospital, parks, water) and meters-per-unit scale.',
+    ],
+    contracts: ['DistrictMap', 'Road', 'MapBuilding', 'MapLand', 'MapLabel'],
+  },
+  {
+    id: 'simulation',
+    step: 2,
+    title: 'Multi-Agent Simulation Core',
+    shortTitle: 'Python ABM Core',
+    subtitle: '7 Autonomous Roles + FIPA',
+    icon: Cpu,
+    summary:
+      'Runs deterministic, seeded discrete-tick urban emergency simulations where seven specialized Python agents perceive local state, exchange FIPA-ACL messages, and execute road-graph actions.',
+    files: [
+      'server/world.py',
+      'server/districts.py',
+      'server/catalog.py',
+      'server/agents/*.py',
+    ],
+    responsibilities: [
+      'Advances fire spread along spatial spread links while tracking blocked junctions (intensity >= 0.68).',
+      'Executes fixed-order agent scheduling with cached BFS shortest-path routing on live open roads.',
+      'Records full per-tick frames, FIPA messages with correlation_id threading, and explainable decision traces.',
+    ],
+    contracts: ['World', 'Frame', 'Message', 'Trace', 'DispatchCall'],
+  },
+  {
+    id: 'api',
+    step: 3,
+    title: 'FastAPI Live Session Engine',
+    shortTitle: 'FastAPI Server',
+    subtitle: 'HTTP + Live Tick Sessions',
+    icon: Server,
+    summary:
+      'Serves catalog metadata, live interactive tick-by-tick simulation sessions, paired Full-vs-Baseline evaluation trials, and live Python source excerpts for the Agent Lab.',
+    files: [
+      'server/api.py',
+      'server/agent_directory.py',
+      'scripts/serve.mjs',
+      'pyproject.toml',
+    ],
+    responsibilities: [
+      'Manages stateful live sessions (/api/sessions, /api/sessions/{id}/tick) with custom fire origins and crew staffing.',
+      'Validates all request/response payloads with Pydantic v2 models over Uvicorn ASGI.',
+      'Proxies backend API routes cleanly alongside Next.js dev/production startup via scripts/serve.mjs.',
+    ],
+    contracts: ['Catalog', 'LiveStart', 'TickUpdate', 'Evaluation', 'AgentDirectory'],
+  },
+  {
+    id: 'client',
+    step: 4,
+    title: 'Next.js 16 + React 19 Client',
+    shortTitle: 'Next.js Client',
+    subtitle: 'App Router + Simulation Context',
+    icon: Layers,
+    summary:
+      'Provides a fast, strictly typed React 19 command workspace that pre-fetches upcoming ticks during motion windows so playback stays smooth without blocking UI interaction.',
+    files: [
+      'app/simulation.tsx',
+      'app/model.ts',
+      'app/operations.tsx',
+      'app/messages.tsx',
+    ],
+    responsibilities: [
+      'Coordinates play/pause, stepping, timeline scrubbing, custom origin placement, and seed/staffing configuration.',
+      'Exposes deterministic client-side mission indexing, outcome step tracing, and per-agent belief reconstruction.',
+      'Supports instant route switching across Operations, Agent Lab, Message Flow, Evaluation, and Tech Stack.',
+    ],
+    contracts: ['SimulationProvider', 'MotionWindow', 'Run', 'MissionEvent', 'AgentKnowledge'],
+  },
+  {
+    id: 'visualizer',
+    step: 5,
+    title: 'Three.js WebGL & Living SVG Visualizer',
+    shortTitle: '3D + Live SVG',
+    subtitle: '60fps Spatial & Comms Rendering',
+    icon: Box,
+    summary:
+      'Combines hardware-accelerated Three.js 3D urban rendering with 60fps imperative Canvas/SVG pipelines for animated fire fronts, vehicle motion, and live FIPA message packet flights.',
+    files: [
+      'app/city-map.tsx',
+      'app/fire-layer.tsx',
+      'app/agent-network-stage.tsx',
+      'app/agent-network-model.ts',
+    ],
+    responsibilities: [
+      'Renders 3D Johar Town buildings, foliage, and terrain alongside dynamic fire plumes and emergency responders.',
+      'Animates 60fps flying FIPA packets, comet trails, and conversation thread hops via imperative DOM refs.',
+      'Respects prefers-reduced-motion and adapts cleanly across Light and Dark themes.',
+    ],
+    contracts: ['NetworkNode', 'NetworkEdge', 'NodeTelemetry', 'ThreadHop', 'TickBurst'],
+  },
+];
+
+interface StackItem {
+  name: string;
+  version: string;
+  note: string;
+}
+
+interface StackCategory {
+  id: string;
+  title: string;
+  icon: LucideIcon;
+  accent: string;
+  items: StackItem[];
+}
+
+const STACK_CATEGORIES: StackCategory[] = [
+  {
+    id: 'frontend',
+    title: 'Frontend & Visualization',
+    icon: Box,
+    accent: 'var(--role-medical)',
+    items: [
+      { name: 'Next.js', version: '16.2', note: 'App Router & client-first interactive workspace' },
+      { name: 'React', version: '19.2', note: 'Concurrent UI state & memoized telemetry views' },
+      { name: 'TypeScript', version: '5.9', note: 'Strict end-to-end simulation & UI contracts' },
+      { name: 'Three.js', version: '0.187.0', note: 'WebGL 3D urban geometry, lighting & orbit view' },
+      { name: 'Lucide React', version: '0.577', note: 'Crisp tactical iconography across all panels' },
+      { name: 'Space Grotesk & Inter', version: '@fontsource', note: 'Self-hosted display & tabular UI typography' },
+      { name: '60fps Imperative SVG/Canvas', version: 'rAF', note: 'Zero-re-render packet flights & fire animation' },
+    ],
+  },
+  {
+    id: 'backend',
+    title: 'Backend & Agentic AI',
+    icon: Cpu,
+    accent: 'var(--role-command)',
+    items: [
+      { name: 'Python', version: '3.11+', note: 'Modular agent behaviors & deterministic world engine' },
+      { name: 'FastAPI', version: '>=0.115', note: 'Typed REST endpoints for live sessions & replays' },
+      { name: 'Uvicorn', version: '>=0.34', note: 'High-throughput ASGI server for local & demo runs' },
+      { name: 'LangGraph', version: '>=1', note: 'Structured agent orchestration runtime dependency' },
+      { name: 'Pydantic v2', version: 'v2', note: 'Strict Message, Payload & Trace schema serialization' },
+      { name: 'BFS Road-Graph Routing', version: 'Cached', note: 'Live obstacle-aware pathfinding & fire containment AI' },
+    ],
+  },
+  {
+    id: 'geospatial',
+    title: 'Geospatial & Map Data',
+    icon: Database,
+    accent: 'var(--role-scout)',
+    items: [
+      { name: 'OpenStreetMap Network', version: 'Johar Town', note: '2,038 streets, 3,751 junctions & 5,097 road links' },
+      { name: 'Microsoft ML Footprints', version: '14,468 + 540', note: '15,008 combined residential, commercial & civic buildings' },
+      { name: 'Land-Use & Landmarks', version: '50 parcels', note: 'UCP campus, Shaukat Khanum hospital, parks & arterials' },
+      { name: 'Custom Python ETL', version: 'scripts/', note: 'import_johar_town.py & import_johar_buildings.py' },
+    ],
+  },
+  {
+    id: 'protocol',
+    title: 'Protocol & Quality Assurance',
+    icon: ShieldCheck,
+    accent: 'var(--role-shelter)',
+    items: [
+      { name: 'FIPA-ACL Messaging', version: '7 acts', note: 'Typed performatives with correlation_id thread tracing' },
+      { name: 'Full vs Baseline Eval', version: 'Seeded', note: 'Paired policy comparison across deterministic random seeds' },
+      { name: 'Explainable Traces', version: 'Per-tick', note: 'Observations, rule, decision, outcome & message evidence' },
+      { name: 'Python unittest + TestClient', version: 'Automated', note: 'FastAPI & simulation regression suite in server/tests/' },
+    ],
+  },
+];
+
+interface AgentCardSpec {
+  role: Role;
+  order: number;
+  code: string;
+  name: string;
+  paradigm: string;
+  file: string;
+  summary: string;
+}
+
+const AGENT_MATRIX: AgentCardSpec[] = [
+  {
+    role: 'scout',
+    order: 1,
+    code: 'UAV-01',
+    name: 'Scout Drone',
+    paradigm: 'Reactive airborne responder',
+    file: 'server/agents/scout.py',
+    summary: 'Flies across air links (320m civilian / 220m hazard scan) to verify emergency calls and report sightings to Command.',
+  },
+  {
+    role: 'command',
+    order: 2,
+    code: 'CMD-01',
+    name: 'Ground Commander',
+    paradigm: 'Goal-based coordinator',
+    file: 'server/agents/command.py',
+    summary: 'Turns verified field sightings into severity-ordered rescue dispatches and hazard suppression assignments.',
+  },
+  {
+    role: 'fire',
+    order: 3,
+    code: 'FIR-01',
+    name: 'Fire Suppression Unit',
+    paradigm: 'Resource-bounded responder',
+    file: 'server/agents/fire.py',
+    summary: 'Contains spreading fires on priority evacuation corridors, reopens blocked roads, and coordinates water refills.',
+  },
+  {
+    role: 'logistics',
+    order: 4,
+    code: 'LOG-01',
+    name: 'Logistics Unit',
+    paradigm: 'Resource allocation',
+    file: 'server/agents/logistics.py',
+    summary: 'Shadows Suppression with finite reserve stock (18 units) and fulfills water transfer requests on open roads.',
+  },
+  {
+    role: 'rescue',
+    order: 5,
+    code: 'SAR-01',
+    name: 'Search & Rescue Crew',
+    paradigm: 'Task-oriented explorer',
+    file: 'server/agents/rescue.py',
+    summary: 'Navigates open road approaches to trapped civilian groups, extracts them, and proposes pickup handoffs to Medical.',
+  },
+  {
+    role: 'medical',
+    order: 6,
+    code: 'MED-01',
+    name: 'Medical Unit',
+    paradigm: 'Knowledge-guided executor',
+    file: 'server/agents/medical.py',
+    summary: 'Prioritizes extracted groups by triage severity, queries Shelter for beds, rebooks around closures, and delivers patients.',
+  },
+  {
+    role: 'shelter',
+    order: 7,
+    code: 'SHL-01',
+    name: 'Shelter Coordinator',
+    paradigm: 'Capacity & reservations',
+    file: 'server/agents/shelter.py',
+    summary: 'Evaluates reachable intake capacity across 3 Johar Town relief sites, reserves beds, and confirms final admissions.',
+  },
+];
+
+const FIPA_PERFORMATIVES: Performative[] = [
+  'inform',
+  'request',
+  'query',
+  'propose',
+  'agree',
+  'confirm',
+  'refuse',
+];
+
+const HERO_METRICS = [
+  { value: '7', label: 'Autonomous Roles', detail: 'Scheduled Python ABM agents' },
+  { value: '15,008', label: 'Building Footprints', detail: '540 OSM + 14,468 ML detected' },
+  { value: '3,751', label: 'Road Junctions', detail: '5,097 navigable Johar Town links' },
+  { value: '7', label: 'FIPA Performatives', detail: 'Threaded multi-agent speech acts' },
+];
+
+export function TechStack() {
+  const [selectedStageId, setSelectedStageId] = useState<string>(PIPELINE_STAGES[0].id);
+  const activeStage = PIPELINE_STAGES.find((stage) => stage.id === selectedStageId) ?? PIPELINE_STAGES[0];
+  const ActiveIcon = activeStage.icon;
+
+  return (
+    <div className="tech-page">
+      {/* Hero Header */}
+      <section className="tech-hero glass" aria-labelledby="tech-hero-title">
+        <div className="tech-hero-top">
+          <div className="tech-hero-copy">
+            <span className="tech-eyebrow">
+              <Layers size={14} aria-hidden="true" /> System Architecture &amp; Engineering Stack
+            </span>
+            <h1 id="tech-hero-title">Sentinel AI Technical Blueprint</h1>
+            <p className="tech-lead">
+              A hybrid <strong>Python Multi-Agent Simulation Engine</strong> paired with a{' '}
+              <strong>Next.js 16 + Three.js Real-Time Spatial Client</strong> — built on real
+              Johar Town, Lahore geospatial data with explainable FIPA-ACL agent coordination.
+            </p>
+          </div>
+          <div className="tech-hero-actions">
+            <Link href="/" className="button primary">
+              <MapIcon size={15} aria-hidden="true" /> Live Operations
+            </Link>
+            <Link href="/agents" className="button">
+              <Code2 size={15} aria-hidden="true" /> Agent Lab
+            </Link>
+            <Link href="/messages" className="button">
+              <Radio size={15} aria-hidden="true" /> Message Flow
+            </Link>
+          </div>
+        </div>
+
+        <dl className="tech-kpi-grid" aria-label="Verified system scale metrics">
+          {HERO_METRICS.map((metric) => (
+            <div key={metric.label} className="tech-kpi-card">
+              <dd className="mono">{metric.value}</dd>
+              <dt>{metric.label}</dt>
+              <span>{metric.detail}</span>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      {/* Interactive 5-Stage System Architecture Pipeline */}
+      <section className="tech-section" aria-labelledby="pipeline-heading">
+        <header className="tech-section-head">
+          <div>
+            <h2 id="pipeline-heading">
+              <Network size={18} aria-hidden="true" /> Interactive System Architecture Pipeline
+            </h2>
+            <p className="muted">
+              Select any stage to inspect exact repository modules, runtime responsibilities, and typed data contracts.
+            </p>
+          </div>
+          <span className="tech-stage-pill mono">
+            Stage {activeStage.step} / {PIPELINE_STAGES.length}
+          </span>
+        </header>
+
+        <div className="tech-pipeline" role="tablist" aria-label="Architecture pipeline stages">
+          {PIPELINE_STAGES.map((stage, index) => {
+            const Icon = stage.icon;
+            const selected = stage.id === activeStage.id;
+            return (
+              <div key={stage.id} className="tech-pipeline-item">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className="tech-stage-btn"
+                  data-selected={selected}
+                  onClick={() => setSelectedStageId(stage.id)}
+                >
+                  <span className="tech-stage-num mono">0{stage.step}</span>
+                  <span className="tech-stage-icon" aria-hidden="true">
+                    <Icon size={18} />
+                  </span>
+                  <strong>{stage.shortTitle}</strong>
+                  <small>{stage.subtitle}</small>
+                </button>
+                {index < PIPELINE_STAGES.length - 1 && (
+                  <ArrowRight className="tech-pipeline-arrow" size={16} aria-hidden="true" />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <article className="tech-stage-detail glass" role="tabpanel" aria-label={activeStage.title}>
+          <div className="tech-stage-detail-head">
+            <span className="tech-detail-badge" aria-hidden="true">
+              <ActiveIcon size={20} />
+            </span>
+            <div>
+              <span className="tech-detail-kicker mono">
+                STAGE 0{activeStage.step} · {activeStage.subtitle}
+              </span>
+              <h3>{activeStage.title}</h3>
+              <p>{activeStage.summary}</p>
+            </div>
+          </div>
+
+          <div className="tech-stage-detail-grid">
+            <div className="tech-detail-block">
+              <h4>Core Responsibilities</h4>
+              <ul>
+                {activeStage.responsibilities.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="tech-detail-side">
+              <div className="tech-detail-block">
+                <h4>
+                  <FileCode2 size={14} aria-hidden="true" /> Repository Files
+                </h4>
+                <div className="tech-chip-list">
+                  {activeStage.files.map((file) => (
+                    <code key={file} className="tech-file-chip mono">
+                      {file}
+                    </code>
+                  ))}
+                </div>
+              </div>
+
+              <div className="tech-detail-block">
+                <h4>Typed Data Contracts</h4>
+                <div className="tech-chip-list">
+                  {activeStage.contracts.map((contract) => (
+                    <span key={contract} className="tech-contract-chip mono">
+                      {contract}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      {/* Categorized Tech Stack Grid */}
+      <section className="tech-section" aria-labelledby="stack-grid-heading">
+        <header className="tech-section-head">
+          <div>
+            <h2 id="stack-grid-heading">
+              <Code2 size={18} aria-hidden="true" /> Categorized Technology Stack
+            </h2>
+            <p className="muted">
+              Verified versions pinned directly in <code className="mono">package.json</code> and{' '}
+              <code className="mono">pyproject.toml</code>.
+            </p>
+          </div>
+          <div className="tech-fipa-strip" aria-label="FIPA-ACL speech act performatives">
+            {FIPA_PERFORMATIVES.map((type) => (
+              <span
+                key={type}
+                className="tech-fipa-dot-pill"
+                style={{ '--fipa-color': msgColors[type] } as CSSProperties}
+              >
+                <i aria-hidden="true" />
+                {type}
+              </span>
+            ))}
+          </div>
+        </header>
+
+        <div className="tech-stack-grid">
+          {STACK_CATEGORIES.map((category) => {
+            const Icon = category.icon;
+            return (
+              <article
+                key={category.id}
+                className="tech-stack-card glass"
+                style={{ '--cat-accent': category.accent } as CSSProperties}
+              >
+                <header className="tech-stack-card-head">
+                  <span className="tech-cat-icon" aria-hidden="true">
+                    <Icon size={18} />
+                  </span>
+                  <h3>{category.title}</h3>
+                </header>
+                <ul className="tech-stack-list">
+                  {category.items.map((item) => (
+                    <li key={item.name}>
+                      <div className="tech-stack-row">
+                        <strong>{item.name}</strong>
+                        <span className="tech-version-pill mono">{item.version}</span>
+                      </div>
+                      <p>{item.note}</p>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 7-Agent Python Architecture Matrix */}
+      <section className="tech-section" aria-labelledby="agents-matrix-heading">
+        <header className="tech-section-head">
+          <div>
+            <h2 id="agents-matrix-heading">
+              <Radio size={18} aria-hidden="true" /> 7-Agent Python Architecture Matrix
+            </h2>
+            <p className="muted">
+              Ordered by deterministic tick execution schedule (<code className="mono">ACTIVE</code> in{' '}
+              <code className="mono">server/world.py</code>). Click any role to inspect its live Python source.
+            </p>
+          </div>
+          <Link href="/messages" className="button">
+            Watch Live FIPA Network <ArrowUpRight size={14} aria-hidden="true" />
+          </Link>
+        </header>
+
+        <div className="tech-agent-grid">
+          {AGENT_MATRIX.map((agent) => (
+            <article
+              key={agent.role}
+              className="tech-agent-card glass"
+              style={{ '--agent-accent': `var(--role-${agent.role})` } as CSSProperties}
+            >
+              <div className="tech-agent-head">
+                <RoleIcon profile={{ id: agent.role }} size={34} />
+                <div className="tech-agent-ident">
+                  <div className="tech-agent-title-row">
+                    <strong>{agent.name}</strong>
+                    <span className="tech-order-pill mono">#{agent.order}</span>
+                  </div>
+                  <span className="tech-agent-meta mono">
+                    {agent.code} · {agent.paradigm}
+                  </span>
+                </div>
+              </div>
+
+              <p className="tech-agent-summary">{agent.summary}</p>
+
+              <footer className="tech-agent-foot">
+                <code className="tech-agent-file mono">{agent.file}</code>
+                <div className="tech-agent-links">
+                  <Link href={agentLink(agent.role, 'implementation')} className="tech-agent-link">
+                    Python <ArrowUpRight size={12} aria-hidden="true" />
+                  </Link>
+                  <Link href="/messages" className="tech-agent-link">
+                    Comms
+                  </Link>
+                </div>
+              </footer>
+            </article>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

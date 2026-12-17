@@ -60,8 +60,27 @@ class SimulationTests(unittest.TestCase):
         world.tick = 24
         world.finish_tick()
         self.assertEqual(world.frames[-1]['end']['reason'], 'stalled')
-        self.assertEqual(self.world.frames[-1]['end']['reason'], 'partial')
-        self.assertIn('No open route', self.world.frames[-1]['end']['groups']['C-03'])
+
+        isolated = World(SCENARIO_ID, 47, False)
+        for group in isolated.groups.values():
+            group.seen = True
+            if group.id != 'C-03':
+                group.status = 'evacuated'
+        for neighbor in isolated.neighbors(isolated.groups['C-03'].pos):
+            isolated.fire[neighbor] = 0.9
+        isolated.water = 0
+        isolated.stock = 0
+        isolated.frames = [isolated.snapshot()]
+        isolated.tick = 24
+        isolated.finish_tick()
+        self.assertEqual(isolated.frames[-1]['end']['reason'], 'partial')
+        self.assertIn('No open route', isolated.frames[-1]['end']['groups']['C-03'])
+
+        # Smarter fire containment keeps routes open on seed=47 and cuts fire spread sharply vs baseline.
+        baseline = simulate(SCENARIO_ID, 47, baseline=True)
+        self.assertEqual(self.world.frames[-1]['end']['reason'], 'complete')
+        self.assertEqual(self.world.frames[-1]['metrics']['evacuated'], 24)
+        self.assertLess(self.world.frames[-1]['metrics']['hazards'], baseline.frames[-1]['metrics']['hazards'] // 4)
 
     def test_terminal_retry_and_limit(self):
         session = self.client.post('/api/sessions', json={'max_ticks': 3}).json()['session']

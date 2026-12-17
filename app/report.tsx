@@ -13,10 +13,20 @@ export function Resources({frame}: {frame: Frame}) {
   const capacity = shelters.reduce((n,s) => n+s.capacity,0);
   const open = capacity - shelters.reduce((n,s) => n+s.occupancy+s.reserved,0);
   const rescued = frame.groups.reduce((n,g) => n+(g.status === 'trapped' ? 0 : g.size),0);
-  return <div className="resource-row">{([
-    ['Extracted', rescued, metrics.total],['Water',metrics.water,3],['Open beds',open,capacity],
-    ['Carrying', medical.filter(([,a]) => a?.group_id && frame.groups.some(g => g.id === a.group_id && g.status === 'in_transit')).length, medical.length]
-  ] as const).map(([name,n,max]) => <label key={name}>{name}<strong>{n}/{max}</strong><progress max={max} value={n}/></label>)}</div>;
+  const carrying = medical.filter(([,a]) => a?.group_id && frame.groups.some(g => g.id === a.group_id && g.status === 'in_transit')).length;
+  const items: Array<{ name: string; value: number; max: number; sub?: string; warn?: boolean }> = [
+    { name: 'Extracted', value: rescued, max: metrics.total },
+    { name: 'Water', value: metrics.water, max: 3, sub: `${metrics.stock} res`, warn: metrics.water === 0 },
+    { name: 'Open beds', value: open, max: capacity, warn: open <= 4 },
+    { name: 'In transit', value: carrying, max: Math.max(1, medical.length), sub: metrics.reopened > 0 ? `${metrics.reopened} cleared` : undefined },
+  ];
+  return <div className="resource-row">{items.map(({ name, value, max, sub, warn }) => (
+    <label key={name} data-warn={warn ? 'true' : undefined}>
+      <span className="resource-label">{name}{sub && <small>{sub}</small>}</span>
+      <strong>{value}/{max}</strong>
+      <progress max={max} value={value}/>
+    </label>
+  ))}</div>;
 }
 
 export function Report({run, roles, show, seek}: {run:Run; roles:UnitProfile[]; show:boolean; seek:(tick:number)=>void}) {
