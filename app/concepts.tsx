@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
-  ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
   BarChart3,
@@ -13,12 +12,10 @@ import {
   Database,
   GitBranch,
   Layers,
+  Plug,
   Radio,
   RefreshCw,
-  Server,
   ShieldCheck,
-  Terminal,
-  Workflow,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -28,15 +25,15 @@ import {
   type ConceptTabId,
 } from './concepts-data';
 import {
-  LiveCotLab,
   LiveGuardrailsLab,
-  LiveMcpPlayground,
   LiveMemoryInspector,
 } from './concepts-interactive';
 import {
   AgentAutonomyExplorer,
+  CotConceptShowcase,
   FipaProtocolAnimator,
   GuardrailShieldVisual,
+  MemoryArchitectureDiagram,
   ReasoningLandscapePlot,
 } from './concepts-visuals';
 import { api, type Role } from './model';
@@ -285,10 +282,18 @@ function ReasoningBenchmarkCard() {
 export default function Concepts() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const activeTab = parseTab(searchParams.get('tab'));
+  const rawTab = searchParams.get('tab');
+  const activeTab = parseTab(rawTab);
   const querySeed = parseSeed(searchParams.get('seed'));
   const queryAgent = parseRole(searchParams.get('agent'));
   const queryTick = parseTick(searchParams.get('tick'));
+  const [shieldPulse, setShieldPulse] = useState(0);
+
+  useEffect(() => {
+    if (rawTab === 'mcp') {
+      router.replace('/mcp');
+    }
+  }, [rawTab, router]);
 
   function selectTab(next: ConceptTabId) {
     router.replace(`/concepts?tab=${next}`, { scroll: false });
@@ -303,20 +308,20 @@ export default function Concepts() {
     <div className="concepts-page">
       <header className="page-header">
         <div className="page-header-copy">
-          <h1>ABM Concepts &amp; Live Course Labs</h1>
+          <h1>ABM Concepts &amp; Interactive Architecture</h1>
           <p>
-            Interactive reference mapping core Agent-Based Modelling paradigms — Agent Types, Reasoning, Chain of Thought, FIPA-ACL Communication, Guardrails, MCPs, and Cognitive Memory — directly onto Sentinel AI’s live Python simulation engine.
+            Interactive schematics and live Python labs for Agent Types, Reasoning Methods, Chain of Thought, FIPA-ACL Communication, Safety Guardrails, and Cognitive Memory.
           </p>
         </div>
         <div className="page-header-actions">
-          <Link href="/" className="button">
-            Operations 3D <ArrowUpRight size={14} aria-hidden="true" />
+          <Link href="/agents?agent=fire&section=cot" className="button">
+            Agent Lab CoT <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
-          <Link href="/agents" className="button">
-            Agent Lab <ArrowUpRight size={14} aria-hidden="true" />
+          <Link href="/messages" className="button">
+            Message Flow <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
-          <Link href="/messages" className="button primary">
-            Message Flow <ArrowRight size={14} aria-hidden="true" />
+          <Link href="/mcp" className="button primary">
+            <Plug size={14} aria-hidden="true" /> MCP Server Studio <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </div>
       </header>
@@ -396,16 +401,16 @@ export default function Concepts() {
             <div className="concept-section-intro">
               <div>
                 <h2>
-                  <Brain size={19} aria-hidden="true" /> 03 · Live 6-Stage Chain of Thought Pipeline
+                  <Brain size={19} aria-hidden="true" /> 03 · 6-Stage Chain of Thought Architecture
                 </h2>
-                <p>Step or auto-play any agent’s deterministic cognitive flow: Perceive → Memory → Guardrail → Reasoning → Action → FIPA.</p>
+                <p>Each agent’s live per-tick Chain of Thought inspector now lives directly inside Agent Lab alongside its Python policy.</p>
               </div>
-              <Link href="/" className="button">
-                Watch live in Operations <ArrowRight size={14} aria-hidden="true" />
+              <Link href="/agents?agent=fire&section=cot" className="button primary">
+                Open Live CoT in Agent Lab <ArrowRight size={14} aria-hidden="true" />
               </Link>
             </div>
 
-            <LiveCotLab defaultSeed={querySeed} defaultAgent={queryAgent ?? 'fire'} defaultTick={queryTick ?? 8} />
+            <CotConceptShowcase />
           </>
         )}
 
@@ -416,7 +421,7 @@ export default function Concepts() {
                 <h2>
                   <Radio size={19} aria-hidden="true" /> 04 · Interactive FIPA-ACL Protocol Animator
                 </h2>
-                <p>Watch multi-agent speech acts flow across 3 coordination protocols and inspect all 7 typed FIPA performatives.</p>
+                <p>Watch multi-agent speech acts orbit across 3 coordination protocols and inspect all 7 typed FIPA performatives.</p>
               </div>
               <Link href="/messages" className="button primary">
                 Open Live Message Flow <ArrowRight size={14} aria-hidden="true" />
@@ -432,58 +437,17 @@ export default function Concepts() {
             <div className="concept-section-intro">
               <div>
                 <h2>
-                  <ShieldCheck size={19} aria-hidden="true" /> 05 · 4-Ring Safety Shield &amp; Red-Team Sandbox
+                  <ShieldCheck size={19} aria-hidden="true" /> 05 · 4-Gate Safety Guardrails &amp; Red-Team Sandbox
                 </h2>
-                <p>Inspect each defense ring, audit all 7 live simulation invariants, or fire live HTTP 422 red-team probes below.</p>
+                <p>Trace how every action &amp; MCP call clears 4 safety gates, audit all 7 live invariants, or fire live HTTP 422 red-team probes below.</p>
               </div>
             </div>
 
-            <GuardrailShieldVisual />
-            <LiveGuardrailsLab defaultSeed={querySeed} />
-          </>
-        )}
-
-        {activeTab === 'mcp' && (
-          <>
-            <div className="concept-section-intro">
-              <div>
-                <h2>
-                  <Terminal size={19} aria-hidden="true" /> 06 · Live Model Context Protocol (MCP) Server
-                </h2>
-                <p>Run one-click demos or custom JSON-RPC 2.0 tool &amp; resource calls against Sentinel’s guarded MCP server.</p>
-              </div>
-            </div>
-
-            <div className="concept-mcp-arch" aria-label="MCP protocol architecture diagram">
-              <div className="concept-mcp-node">
-                <strong>
-                  <Workflow size={14} aria-hidden="true" /> MCP Client / Inspector
-                </strong>
-                <span>Playground or external LLM agent</span>
-              </div>
-              <div className="concept-mcp-arrow" aria-hidden="true">
-                <ArrowLeftRight size={18} />
-              </div>
-              <div className="concept-mcp-node">
-                <strong>
-                  <ShieldCheck size={14} aria-hidden="true" /> JSON-RPC 2.0 + Guardrails
-                </strong>
-                <span>
-                  <code className="mono">POST /api/mcp/call</code> · HTTP 422 on violation
-                </span>
-              </div>
-              <div className="concept-mcp-arrow" aria-hidden="true">
-                <ArrowLeftRight size={18} />
-              </div>
-              <div className="concept-mcp-node">
-                <strong>
-                  <Server size={14} aria-hidden="true" /> Sentinel MCP Server
-                </strong>
-                <span>5 Tools · 4 Resources · 3 Prompts · Weighted Dijkstra</span>
-              </div>
-            </div>
-
-            <LiveMcpPlayground />
+            <GuardrailShieldVisual shieldPulse={shieldPulse} />
+            <LiveGuardrailsLab
+              defaultSeed={querySeed}
+              onViolationTriggered={() => setShieldPulse(n => n + 1)}
+            />
           </>
         )}
 
@@ -492,14 +456,16 @@ export default function Concepts() {
             <div className="concept-section-intro">
               <div>
                 <h2>
-                  <Database size={19} aria-hidden="true" /> 07 · Unified 4-Chamber Cognitive Memory Hub
+                  <Database size={19} aria-hidden="true" /> 06 · 4-Chamber Cognitive Memory Architecture
                 </h2>
-                <p>Inspect live Working, Episodic, Semantic, and Shared Blackboard memory state for any agent at any tick.</p>
+                <p>Compact live memory quadrants for Working, Episodic, Semantic, and Shared Blackboard state — click Inspect on any chamber for full JSON.</p>
               </div>
               <Link href="/agents" className="button">
                 View agent specs <GitBranch size={14} aria-hidden="true" />
               </Link>
             </div>
+
+            <MemoryArchitectureDiagram />
 
             <LiveMemoryInspector defaultSeed={querySeed} defaultAgent={queryAgent ?? 'medical'} defaultTick={queryTick ?? 12} />
           </>

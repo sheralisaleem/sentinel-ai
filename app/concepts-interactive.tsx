@@ -4,10 +4,13 @@ import {
   AlertTriangle,
   ArrowRight,
   Brain,
+  Check,
   CheckCircle2,
+  Clipboard,
   Clock,
   Cpu,
   Database,
+  Maximize2,
   Pause,
   Play,
   RefreshCw,
@@ -15,11 +18,14 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
+  X,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { COURSE_AGENT_OPTIONS, COURSE_SEEDS, MEMORY_LAYERS } from './concepts-data';
 import type { Role } from './model';
+import { RoleIcon } from './ui';
+import './concepts.css';
 
 /* ============================================================================
  * Shared MCP HTTP Client Helper (preserves structured HTTP 422 guardrail payloads)
@@ -96,6 +102,33 @@ function formatMemoryValue(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
+function summarizeMemoryValue(value: unknown): { preview: string; truncated: boolean } {
+  if (value === null || value === undefined) return { preview: '—', truncated: false };
+  if (typeof value === 'string') {
+    if (value.length > 52) return { preview: `${value.slice(0, 52)}…`, truncated: true };
+    return { preview: value, truncated: false };
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return { preview: String(value), truncated: false };
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return { preview: 'Empty list (0)', truncated: false };
+    if (value.every((item) => typeof item === 'string' || typeof item === 'number')) {
+      const joined = value.join(', ');
+      if (joined.length <= 52) return { preview: joined, truncated: false };
+      return { preview: `${joined.slice(0, 48)}… (${value.length})`, truncated: true };
+    }
+    return { preview: `Array (${value.length} items)`, truncated: true };
+  }
+  const keys = Object.keys(value as Record<string, unknown>);
+  if (keys.length === 0) return { preview: '{}', truncated: false };
+  const sample = keys.slice(0, 3).join(', ');
+  return {
+    preview: `{ ${sample}${keys.length > 3 ? `, +${keys.length - 3}` : ''} }`,
+    truncated: true,
+  };
+}
+
 /* ============================================================================
  * 1. LiveCotLab — 6-Stage Chain of Thought Inspector
  * ============================================================================ */
@@ -121,12 +154,14 @@ export interface LiveCotLabProps {
   defaultSeed?: number;
   defaultAgent?: Role;
   defaultTick?: number;
+  lockedAgent?: boolean;
 }
 
 export function LiveCotLab({
   defaultSeed = 47,
   defaultAgent = 'fire',
   defaultTick = 8,
+  lockedAgent = false,
 }: LiveCotLabProps) {
   const [seed, setSeed] = useState(defaultSeed);
   const [agent, setAgent] = useState<Role>(defaultAgent);
@@ -221,16 +256,27 @@ export function LiveCotLab({
           </select>
         </label>
 
-        <label className="concept-field">
-          <span>Python Agent</span>
-          <select value={agent} onChange={(e) => setAgent(e.target.value as Role)}>
-            {COURSE_AGENT_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.code} · {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {lockedAgent ? (
+          <div className="concept-field">
+            <span>Inspecting Agent</span>
+            <div className="concept-locked-agent">
+              <RoleIcon profile={{ id: agent }} size={20} />
+              <strong>{COURSE_AGENT_OPTIONS.find((o) => o.id === agent)?.label ?? agent}</strong>
+              <span className="mono muted">{COURSE_AGENT_OPTIONS.find((o) => o.id === agent)?.code}</span>
+            </div>
+          </div>
+        ) : (
+          <label className="concept-field">
+            <span>Python Agent</span>
+            <select value={agent} onChange={(e) => setAgent(e.target.value as Role)}>
+              {COURSE_AGENT_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.code} · {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <div className="concept-field concept-field-range">
           <span>
@@ -356,9 +402,10 @@ interface GuardrailResult {
 
 export interface LiveGuardrailsLabProps {
   defaultSeed?: number;
+  onViolationTriggered?: () => void;
 }
 
-export function LiveGuardrailsLab({ defaultSeed = 47 }: LiveGuardrailsLabProps) {
+export function LiveGuardrailsLab({ defaultSeed = 47, onViolationTriggered }: LiveGuardrailsLabProps) {
   const [seed, setSeed] = useState(defaultSeed);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -426,6 +473,7 @@ export function LiveGuardrailsLab({ defaultSeed = 47 }: LiveGuardrailsLabProps) 
     const chosen = configs[scenario];
     try {
       const res = await postMcpCall(chosen.body);
+      onViolationTriggered?.();
       setViolationResponse({
         label: chosen.label,
         sentSummary: chosen.sentSummary,
@@ -1025,6 +1073,20 @@ export function LiveMemoryInspector({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<MemoryResult | null>(null);
+  const [modalLayer, setModalLayer] = useState<'working' | 'episodic' | 'semantic' | 'blackboard' | null>(null);
+  const [modalRawJson, setModalRawJson] = useState(false);
+  const [copiedModal, setCopiedModal] = useState(false);
+  const modalRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (modalLayer) {
+      setModalRawJson(false);
+      setCopiedModal(false);
+      if (!modalRef.current?.open) modalRef.current?.showModal();
+    } else if (modalRef.current?.open) {
+      modalRef.current?.close();
+    }
+  }, [modalLayer]);
 
   useEffect(() => {
     setSeed(defaultSeed);
@@ -1169,6 +1231,8 @@ export function LiveMemoryInspector({
         <div className="concept-memory-quadrants" aria-busy={loading}>
           {quadrants.map(({ key, title, subtitle, icon: Icon }) => {
             const entries = Object.entries(snapshot[key] ?? {});
+            const previewEntries = entries.slice(0, 4);
+            const hiddenCount = Math.max(0, entries.length - previewEntries.length);
             const layerMeta = MEMORY_LAYERS.find((m) => m.id === key);
             return (
               <section key={key} className="concept-memory-quad" data-layer={key}>
@@ -1180,39 +1244,157 @@ export function LiveMemoryInspector({
                     <h4>{title}</h4>
                     <small>{subtitle}</small>
                   </div>
-                  {layerMeta && (
-                    <span className="concept-badge" data-tone="active">
-                      {layerMeta.persistence}
-                    </span>
-                  )}
+                  <span className="concept-pill mono">{entries.length} keys</span>
+                  <button
+                    type="button"
+                    className="concept-inspect-btn"
+                    onClick={() => setModalLayer(key)}
+                    aria-label={`Inspect full ${title}`}
+                  >
+                    <Maximize2 size={12} aria-hidden="true" /> Inspect
+                  </button>
                 </header>
                 {layerMeta && (
                   <div className="concept-memory-badges">
+                    <span className="concept-badge" data-tone="active">{layerMeta.persistence}</span>
                     <span className="concept-pill">{layerMeta.scope}</span>
-                    <span className="concept-pill mono">{layerMeta.backingStructure}</span>
                   </div>
                 )}
-                <dl className="concept-kv-list">
-                  {entries.length === 0 ? (
-                    <div className="concept-kv-empty muted">No entries recorded at tick {snapshot.tick}.</div>
-                  ) : (
-                    entries.map(([k, v]) => {
-                      const formatted = formatMemoryValue(v);
-                      const isMultiline = formatted.includes('\n');
-                      return (
-                        <div key={k} className="concept-kv-row">
-                          <dt className="mono">{k}</dt>
-                          <dd className={isMultiline ? 'mono pre' : 'mono'}>{formatted}</dd>
-                        </div>
-                      );
-                    })
-                  )}
-                </dl>
+                <div className="concept-memory-quad-body">
+                  <dl className="concept-kv-list">
+                    {previewEntries.length === 0 ? (
+                      <div className="concept-kv-empty muted">No entries recorded at tick {snapshot.tick}.</div>
+                    ) : (
+                      previewEntries.map(([k, v]) => {
+                        const { preview, truncated } = summarizeMemoryValue(v);
+                        return (
+                          <div
+                            key={k}
+                            className={`concept-kv-row compact ${truncated ? 'is-clickable' : ''}`}
+                            onClick={truncated ? () => setModalLayer(key) : undefined}
+                            title={truncated ? 'Click to inspect full value' : preview}
+                          >
+                            <dt className="mono">{k}</dt>
+                            <dd className="mono">{preview}</dd>
+                          </div>
+                        );
+                      })
+                    )}
+                  </dl>
+                </div>
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    className="concept-memory-more"
+                    onClick={() => setModalLayer(key)}
+                  >
+                    + {hiddenCount} more {hiddenCount === 1 ? 'field' : 'fields'} · Open full inspector
+                  </button>
+                )}
               </section>
             );
           })}
         </div>
       )}
+
+      {/* Full Memory Chamber Inspection Modal */}
+      <dialog
+        ref={modalRef}
+        className="glass concept-memory-modal"
+        aria-labelledby="memory-modal-title"
+        onClose={() => setModalLayer(null)}
+        onClick={(e) => {
+          if (e.target === modalRef.current) setModalLayer(null);
+        }}
+      >
+        {modalLayer && snapshot && (() => {
+          const quad = quadrants.find((q) => q.key === modalLayer)!;
+          const layerMeta = MEMORY_LAYERS.find((m) => m.id === modalLayer);
+          const rawObj = snapshot[modalLayer] ?? {};
+          const entries = Object.entries(rawObj);
+          const rawJsonStr = JSON.stringify(rawObj, null, 2);
+          return (
+            <div className="concept-modal-inner">
+              <header className="concept-modal-head">
+                <div>
+                  <span className="concept-lab-kicker mono">
+                    {snapshot.agent} · SEED {snapshot.seed} · TICK {String(snapshot.tick).padStart(2, '0')}
+                  </span>
+                  <h3 id="memory-modal-title">{quad.title} — Full Inspection</h3>
+                </div>
+                <div className="concept-modal-actions">
+                  <div className="concept-segmented" role="group" aria-label="Memory view mode">
+                    <button
+                      type="button"
+                      aria-selected={!modalRawJson}
+                      onClick={() => setModalRawJson(false)}
+                    >
+                      Formatted ({entries.length})
+                    </button>
+                    <button
+                      type="button"
+                      aria-selected={modalRawJson}
+                      onClick={() => setModalRawJson(true)}
+                    >
+                      Raw JSON
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(rawJsonStr);
+                        setCopiedModal(true);
+                        window.setTimeout(() => setCopiedModal(false), 1800);
+                      } catch { /* ignore clipboard errors */ }
+                    }}
+                  >
+                    {copiedModal ? <Check size={13} aria-hidden="true" /> : <Clipboard size={13} aria-hidden="true" />}
+                    {copiedModal ? 'Copied' : 'Copy JSON'}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="Close memory inspector"
+                    onClick={() => setModalLayer(null)}
+                  >
+                    <X size={18} aria-hidden="true" />
+                  </button>
+                </div>
+              </header>
+
+              {layerMeta && (
+                <div className="concept-memory-badges">
+                  <span className="concept-badge" data-tone="active">{layerMeta.persistence}</span>
+                  <span className="concept-pill">{layerMeta.scope}</span>
+                  <span className="concept-pill mono">{layerMeta.backingStructure}</span>
+                </div>
+              )}
+
+              <div className="concept-modal-body">
+                {modalRawJson ? (
+                  <pre className="concept-json mono">{rawJsonStr}</pre>
+                ) : entries.length === 0 ? (
+                  <div className="concept-kv-empty muted">No entries recorded at tick {snapshot.tick}.</div>
+                ) : (
+                  <dl className="concept-kv-list">
+                    {entries.map(([k, v]) => {
+                      const formatted = formatMemoryValue(v);
+                      return (
+                        <div key={k} className="concept-kv-row">
+                          <dt className="mono">{k}</dt>
+                          <dd className="mono">{formatted}</dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </dialog>
     </div>
   );
 }

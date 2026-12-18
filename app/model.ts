@@ -44,7 +44,7 @@ export type AgentReference = Profile & {
 export type AgentDirectory = {
   agents: AgentReference[]; relationships: Relationship[]; messages: Message[]; protocol: Catalog['protocol'];
 };
-export type AgentSection = 'overview' | 'relationships' | 'messages' | 'implementation';
+export type AgentSection = 'overview' | 'cot' | 'relationships' | 'messages' | 'implementation';
 export type Metrics = { evacuated: number; total: number; hazards: number; blocked: number; messages: number; reopened: number; water: number; stock: number };
 export type DispatchCall = {
   id: string; kind: 'fire' | 'civilians' | 'closure'; pos: Pos;

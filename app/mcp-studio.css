@@ -1,0 +1,655 @@
+/* ============================================================================
+   Sentinel AI — Flagship Standalone MCP Server Studio (/mcp)
+   ============================================================================ */
+
+.mcp-page {
+  display: grid;
+  gap: 22px;
+  padding-bottom: 36px;
+  min-width: 0;
+}
+
+/* 1. Cinematic Obsidian 3D Hero */
+.mcp-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+  gap: 22px;
+  align-items: center;
+  padding: 24px 26px;
+  border-radius: var(--r-lg);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background:
+    radial-gradient(640px 260px at 88% 10%, rgba(16, 185, 129, 0.16), transparent 65%),
+    radial-gradient(500px 260px at 10% 95%, rgba(56, 189, 248, 0.14), transparent 68%),
+    #090e1a;
+  color: #f8fafc;
+  box-shadow: 0 18px 48px rgba(2, 6, 23, 0.28);
+}
+
+.mcp-hero-copy {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mcp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.mcp-status-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 10px #34d399;
+}
+
+.mcp-hero-copy h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(1.65rem, 2.5vw, 2.25rem);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+}
+
+.mcp-hero-copy p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: #cbd5e1;
+  max-width: 56ch;
+}
+
+.mcp-hero-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0 0;
+}
+
+.mcp-hero-stats > div {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.mcp-hero-stats dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 750;
+  color: #34d399;
+  line-height: 1.1;
+}
+
+.mcp-hero-stats dt {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.mcp-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.mcp-dark-btn {
+  background: rgba(30, 41, 59, 0.82);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+}
+
+.mcp-dark-btn:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.9);
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+/* Hero Media & Live Wire Telemetry */
+.mcp-hero-media {
+  position: relative;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: #070b14;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+}
+
+.mcp-hero-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mcp-hero-telemetry {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  background: rgba(7, 11, 20, 0.84);
+  backdrop-filter: blur(8px);
+  color: #34d399;
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-hero-telemetry[data-state='blocked'] {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #f87171;
+}
+
+.mcp-hero-telemetry-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 7px;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.mcp-pillars-showcase {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.mcp-cap-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.mcp-wire-col {
+  display: grid;
+  gap: 8px;
+}
+
+.mcp-wire-kicker {
+  font-size: 9.5px;
+  font-weight: 750;
+  color: #94a3b8;
+  letter-spacing: 0.05em;
+}
+
+.mcp-wire-box {
+  display: grid;
+  gap: 3px;
+  padding: 10px 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(9, 14, 26, 0.85);
+}
+
+.mcp-wire-box.is-server {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.mcp-wire-box strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #f8fafc;
+}
+
+.mcp-wire-box strong svg {
+  color: #34d399;
+}
+
+.mcp-wire-box span {
+  font-size: 10.5px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.mcp-wire-bridge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mcp-wire-arrow {
+  color: #34d399;
+  flex: 0 0 auto;
+}
+
+.mcp-wire-gate {
+  flex: 1 1 auto;
+  display: grid;
+  gap: 5px;
+  padding: 11px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(15, 23, 42, 0.94);
+  min-width: 0;
+}
+
+.mcp-wire-gate[data-state='ok'] {
+  border-color: #10b981;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.22);
+}
+
+.mcp-wire-gate[data-state='blocked'] {
+  border-color: #ef4444;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.26);
+}
+
+.mcp-wire-gate code {
+  font-size: 10.5px;
+  color: #e2e8f0;
+}
+
+.mcp-wire-telemetry {
+  margin-top: 3px;
+  padding: 4px 7px;
+  border-radius: var(--r-xs);
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  font-size: 10px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-wire-gate[data-state='blocked'] .mcp-wire-telemetry {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+/* 2. 3-Pillar Capability Bento */
+.mcp-pillars-section {
+  display: grid;
+  gap: 12px;
+}
+
+.mcp-cap-bento {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mcp-cap-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 15px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  transition: border-color var(--dur) var(--ease);
+}
+
+.mcp-cap-card[data-selected='true'] {
+  border-color: color-mix(in srgb, var(--mint) 55%, var(--border));
+  background: color-mix(in srgb, var(--mint) 4%, var(--surface));
+}
+
+.mcp-cap-card > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mcp-cap-card > header strong {
+  display: block;
+  font: 700 13.5px/1.2 var(--display);
+}
+
+.mcp-cap-card > header small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.mcp-cap-card[data-accent='resources'] .mcp-pillar-icon { color: var(--role-scout); }
+.mcp-cap-card[data-accent='prompts'] .mcp-pillar-icon { color: var(--warning); }
+
+.mcp-cap-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mcp-cap-chip {
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+
+.mcp-cap-chip:hover {
+  border-color: var(--mint);
+  background: var(--accent-soft);
+  color: var(--mint);
+}
+
+.mcp-pillar-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-sm);
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  color: var(--mint);
+  flex: 0 0 34px;
+}
+
+.mcp-pillar-card[data-accent='resources'] .mcp-pillar-icon { color: var(--role-scout); }
+.mcp-pillar-card[data-accent='prompts'] .mcp-pillar-icon { color: var(--warning); }
+
+.mcp-pillar-card strong {
+  display: block;
+  font: 700 13.5px/1.2 var(--display);
+}
+
+.mcp-pillar-card p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--fog);
+  line-height: 1.45;
+}
+
+.mcp-lifecycle-strip {
+  list-style: none;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mcp-lifecycle-strip li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--fog);
+}
+
+.mcp-lifecycle-strip svg {
+  color: var(--mint);
+}
+
+/* 3. IDE-Grade Workbench */
+.mcp-workbench,
+.mcp-integrate {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: var(--r-lg);
+}
+
+.mcp-workbench-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mcp-workbench-head h2 {
+  margin: 2px 0 0;
+  font: 700 18px/1.2 var(--display);
+}
+
+.mcp-scenario-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--secondary);
+}
+
+.mcp-ide-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 285px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.mcp-explorer {
+  display: grid;
+  gap: 6px;
+}
+
+.mcp-explorer-item {
+  display: grid;
+  gap: 2px;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  text-align: left;
+  color: var(--fog);
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+
+.mcp-explorer-item:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+}
+
+.mcp-explorer-item[data-selected='true'] {
+  background: var(--accent-soft);
+  border-color: var(--mint);
+  color: var(--text);
+}
+
+.mcp-explorer-item strong {
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-explorer-item span {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-console-pane {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mcp-request-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--secondary);
+}
+
+.mcp-request-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mcp-endpoint-pill {
+  padding: 5px 10px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.mcp-item-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--fog);
+  line-height: 1.48;
+}
+
+.mcp-args-editor {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: #0c1220;
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.mcp-terminal {
+  border-radius: var(--r-md);
+  border: 1px solid #1e293b;
+  background: #0a101d;
+  color: #e2e8f0;
+  overflow: hidden;
+}
+
+.mcp-terminal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 13px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background: #0f172a;
+}
+
+.mcp-terminal-meta,
+.mcp-terminal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+}
+
+.mcp-term-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mcp-term-btn:hover {
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+.mcp-guardrail-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.mcp-guardrail-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #34d399;
+  font-size: 10.5px;
+}
+
+.mcp-terminal-body {
+  margin: 0;
+  padding: 13px 15px;
+  max-height: 280px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.58;
+  color: #cbd5e1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 4. External Client Integration Code Card */
+.mcp-snippet-code {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid #1e293b;
+  background: #0a101d;
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow: auto;
+}
+
+@media (max-width: 1080px) {
+  .mcp-hero,
+  .mcp-pillars-showcase,
+  .mcp-cap-bento,
+  .mcp-ide-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .mcp-hero {
+    padding: 18px 16px;
+  }
+  .mcp-hero-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -13,6 +13,7 @@ import {
   Layers,
   Map as MapIcon,
   Network,
+  Plug,
   Radio,
   Server,
   ShieldCheck,
@@ -348,6 +349,9 @@ export function TechStack() {
             <Link href="/concepts" className="button">
               <GraduationCap size={15} aria-hidden="true" /> ABM Concepts
             </Link>
+            <Link href="/mcp" className="button">
+              <Plug size={15} aria-hidden="true" /> MCP Server
+            </Link>
             <Link href="/messages" className="button">
               <Radio size={15} aria-hidden="true" /> Message Flow
             </Link>
@@ -588,7 +592,7 @@ export function TechStack() {
               <Link href={agentLink(activeAgent.role, 'implementation')} className="button">
                 Python <ArrowUpRight size={13} aria-hidden="true" />
               </Link>
-              <Link href={`/concepts?tab=cot&agent=${activeAgent.role}`} className="button primary">
+              <Link href={agentLink(activeAgent.role, 'cot')} className="button primary">
                 Live CoT <ArrowRight size={13} aria-hidden="true" />
               </Link>
               <Link href="/messages" className="button">

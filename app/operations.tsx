@@ -124,7 +124,7 @@ function UnitDecision({ profile, frame, previous, trace, run, triage, focused, s
       <div className="trace-links" style={{ flexWrap: 'wrap', gap: '8px 14px' }}>
         {focused && <Link href={agentLink(profile.role)}>View policy <ArrowUpRight size={13}/></Link>}
         {focused && trace.evidence.filter(id => id.startsWith('MSG-')).slice(0, 1).map(id => <Link key={id} href={packetLink(id, run)}>View exchange <ArrowUpRight size={13}/></Link>)}
-        <Link href={`/concepts?tab=cot&agent=${profile.role}&tick=${Math.min(25, frame.tick)}&seed=${run.seed}`}>Inspect full CoT <ArrowRight size={13} aria-hidden="true"/></Link>
+        <Link href={`/agents?agent=${profile.role}&section=cot&tick=${Math.min(25, frame.tick)}&seed=${run.seed}`}>Inspect CoT in Agent Lab <ArrowRight size={13} aria-hidden="true"/></Link>
       </div>
       {trace.observations.length > (focused ? 1 : 0) && <details className="decision-more" key={`${profile.id}:${showObservations}`} open={showObservations || undefined}>
         <summary>Observations ({trace.observations.length}) <ChevronDown size={14} aria-hidden="true"/></summary>

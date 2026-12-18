@@ -6,7 +6,6 @@ export type ConceptTabId =
   | 'cot'
   | 'communication'
   | 'guardrails'
-  | 'mcp'
   | 'memory';
 
 export interface ConceptTab {
@@ -54,15 +53,8 @@ export const CONCEPT_TABS: ConceptTab[] = [
     subtitle: '4-layer safety architecture & live invariant verification',
   },
   {
-    id: 'mcp',
-    number: '06',
-    label: 'MCPs',
-    shortLabel: 'MCP',
-    subtitle: 'Model Context Protocol JSON-RPC 2.0 tools, resources & prompts',
-  },
-  {
     id: 'memory',
-    number: '07',
+    number: '06',
     label: 'Memory',
     shortLabel: 'Memory',
     subtitle: '4-layer cognitive memory architecture & live snapshot inspector',

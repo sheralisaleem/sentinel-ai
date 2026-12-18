@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Activity, BarChart3, ChevronDown, ContactRound, GraduationCap, Layers, Map, PanelLeftClose, PanelLeftOpen, Radio, Settings2, X } from 'lucide-react';
+import { Activity, BarChart3, ChevronDown, ContactRound, GraduationCap, Layers, Map, PanelLeftClose, PanelLeftOpen, Plug, Radio, Settings2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Agents } from './agents';
 import Concepts from './concepts';
 import { EvaluationView } from './evaluation';
+import { McpStudio } from './mcp-studio';
 import { Messages } from './messages';
 import { Operations } from './operations';
 import { TechStack } from './tech-stack';
@@ -29,6 +30,7 @@ const navGroups = [
     items: [
       { href: '/agents', label: 'Agent Lab', short: 'Agent Lab', icon: ContactRound },
       { href: '/concepts', label: 'ABM Concepts', short: 'Concepts', icon: GraduationCap },
+      { href: '/mcp', label: 'MCP Server', short: 'MCP', icon: Plug },
       { href: '/tech-stack', label: 'Tech Stack', short: 'Tech Stack', icon: Layers },
     ],
   },
@@ -84,6 +86,7 @@ export function Dashboard() {
   const messageFlow = path === '/messages';
   const techStack = path === '/tech-stack';
   const concepts = path === '/concepts';
+  const mcp = path === '/mcp';
   const { catalog, frame, run, error, loading, configure, seed } = useSimulation();
   const [railCollapsed, setRailCollapsed] = useState(false);
 
@@ -126,11 +129,11 @@ export function Dashboard() {
             ))}
           </div>)}
         </nav>
-        <div className="top-actions">{!directory && !techStack && !concepts && <RunSettings forRecording={messageFlow}/>}<ThemeControl/></div>
+        <div className="top-actions">{!directory && !techStack && !concepts && !mcp && <RunSettings forRecording={messageFlow}/>}<ThemeControl/></div>
       </div>
     </header>
       <main className="main-content" id="main-content" tabIndex={-1}>
-        {directory ? <Agents/> : messageFlow ? <Messages/> : techStack ? <TechStack/> : concepts ? <Concepts/> : <>
+        {directory ? <Agents/> : messageFlow ? <Messages/> : techStack ? <TechStack/> : concepts ? <Concepts/> : mcp ? <McpStudio/> : <>
         {error && <div className="error glass" role="alert"><Activity size={18}/><div><strong>Could not load the simulation</strong><p>{error}</p></div><button className="button" onClick={() => configure(seed)}>Retry</button></div>}
         {!error && (!catalog || !frame || !run) && <div className="loading glass" role="status"><Logo/><strong>Loading the simulation…</strong></div>}
         {catalog && frame && run && !error && <div className={loading ? 'view-busy' : ''} aria-busy={loading}>

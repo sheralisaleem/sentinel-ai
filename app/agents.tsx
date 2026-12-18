@@ -2,13 +2,16 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowRight, Braces, Check, ChevronRight, Clipboard, ContactRound, Cpu, Eye, GitFork, Radio, Search, Terminal, X } from 'lucide-react';
+import { ArrowRight, Braces, Brain, Check, ChevronRight, Clipboard, ContactRound, Cpu, Eye, GitFork, Radio, Search, Terminal, X } from 'lucide-react';
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { COURSE_SEEDS } from './concepts-data';
+import { LiveCotLab } from './concepts-interactive';
 import { agentLink, api, type ActionReference, type AgentDirectory, type AgentReference, type Message, type Relationship } from './model';
 import { Empty, MessageBadge, RoleIcon } from './ui';
 
 const sections = [
   { id: 'overview', label: 'Overview', icon: ContactRound },
+  { id: 'cot', label: 'Chain of Thought', icon: Brain },
   { id: 'relationships', label: 'Relationships', icon: GitFork },
   { id: 'messages', label: 'Example messages', icon: Radio },
   { id: 'implementation', label: 'Implementation', icon: Terminal },
@@ -116,14 +119,14 @@ function Overview({ agent, peers, total, initialAction }: { agent: AgentReferenc
       <div className="reference-course-head">
         <strong>ABM Course Profile</strong>
         <div className="reference-course-links">
-          <Link href={`/concepts?tab=cot&agent=${agent.id}`}>
+          <Link href={agentLink(agent.id, 'cot')} scroll={false}>
             Live CoT <ArrowRight size={12} aria-hidden="true"/>
           </Link>
           <Link href={`/concepts?tab=memory&agent=${agent.id}`}>
             Live Memory <ArrowRight size={12} aria-hidden="true"/>
           </Link>
           <Link href="/concepts">
-            All 7 Concepts <ArrowRight size={12} aria-hidden="true"/>
+            ABM Concepts <ArrowRight size={12} aria-hidden="true"/>
           </Link>
         </div>
       </div>
@@ -299,6 +302,12 @@ export const Agents = memo(function Agents() {
 
   const active = sections.find(section => section.id === params.get('section'))?.id ?? 'overview';
   const agent = directory.agents.find(entry => entry.id === params.get('agent')) ?? directory.agents[0];
+  const rawSeed = Number(params.get('seed'));
+  const cotSeed = (COURSE_SEEDS as readonly number[]).includes(rawSeed) ? rawSeed : 47;
+  const rawTick = params.get('tick');
+  const cotTick = rawTick !== null && rawTick !== '' && Number.isFinite(Number(rawTick))
+    ? Math.max(0, Math.min(25, Math.round(Number(rawTick))))
+    : 8;
   const query = filter.trim().toLowerCase();
   const results = directory.agents.filter(entry => `${entry.name} ${entry.code} ${entry.model} ${entry.mobility}`.toLowerCase().includes(query));
   const relationships = directory.relationships.filter(item => item.from === agent.id || item.to === agent.id);
@@ -314,7 +323,7 @@ export const Agents = memo(function Agents() {
       <div className="page-header-actions">
         <span className="count-pill mono">{directory.agents.length} roles · {directory.relationships.length} links</span>
         <Link href="/concepts" className="button">ABM Concepts <ArrowRight size={13} aria-hidden="true"/></Link>
-        <Link href="/messages" className="button">Message Flow <ArrowRight size={13} aria-hidden="true"/></Link>
+        <Link href="/mcp" className="button">MCP Server <ArrowRight size={13} aria-hidden="true"/></Link>
       </div>
     </header>
     <div className="reference-layout">
@@ -334,6 +343,7 @@ export const Agents = memo(function Agents() {
         <nav className="reference-tabs" aria-label="Agent profile sections">{sections.map(({ id, label, icon: Icon }) =>
           <Link href={agentLink(agent.id, id)} scroll={false} key={id} aria-current={id === active ? 'page' : undefined}><Icon size={15} aria-hidden="true"/>{label}</Link>)}</nav>
         {active === 'overview' && <Overview key={`${agent.id}:${params.get('action') ?? ''}`} agent={agent} peers={peers} total={directory.agents.length} initialAction={params.get('action') ?? undefined}/>}
+        {active === 'cot' && <div className="reference-content"><LiveCotLab key={agent.id} defaultAgent={agent.id} defaultSeed={cotSeed} defaultTick={cotTick} lockedAgent/></div>}
         {active === 'relationships' && <Relationships agent={agent} directory={directory} relationships={relationships}/>}
         {active === 'messages' && <MessageExamples key={agent.id} agent={agent} directory={directory}/>}
         {active === 'implementation' && <Implementation key={agent.id} agent={agent}/>}
