@@ -402,6 +402,108 @@ class SimulationTests(unittest.TestCase):
                          {(sender, receiver, type) for sender, receiver, type, _ in RELATIONSHIPS})
         self.assertTrue(all(message.correlation_id in {sample.id for sample in messages} for message in messages))
 
+    def test_mcp_manifest_tools_resources_guardrails_and_benchmark(self):
+        manifest_resp = self.client.get('/api/mcp/manifest')
+        self.assertEqual(manifest_resp.status_code, 200)
+        manifest = manifest_resp.json()
+        self.assertEqual(manifest['protocolVersion'], '2025-03-26')
+        self.assertEqual(manifest['serverInfo']['name'], 'sentinel-abm-mcp')
+        self.assertEqual(len(manifest['tools']), 5)
+        self.assertEqual(len(manifest['resources']), 4)
+        self.assertEqual(len(manifest['prompts']), 3)
+
+        # 1. inspect_agent_cot
+        cot_resp = self.client.post('/api/mcp/call', json={
+            'method': 'tools/call', 'name': 'inspect_agent_cot',
+            'arguments': {'seed': 47, 'agent': 'fire', 'tick': 6},
+        })
+        self.assertEqual(cot_resp.status_code, 200)
+        cot = cot_resp.json()
+        self.assertEqual(cot['jsonrpc'], '2.0')
+        self.assertEqual([s['stage'] for s in cot['result']['steps']],
+                         ['Perceive', 'Memory', 'Guardrail', 'Reasoning', 'Action', 'FIPA'])
+
+        # 2. evaluate_guardrails
+        guard_resp = self.client.post('/api/mcp/call', json={
+            'method': 'tools/call', 'name': 'evaluate_guardrails',
+            'arguments': {'seed': 47},
+        })
+        self.assertEqual(guard_resp.status_code, 200)
+        guard = guard_resp.json()['result']
+        self.assertEqual(guard['total'], 7)
+        self.assertEqual(guard['passed'], 7)
+        self.assertTrue(guard['all_passed'])
+
+        # 3. inspect_agent_memory
+        mem_resp = self.client.post('/api/mcp/call', json={
+            'method': 'tools/call', 'name': 'inspect_agent_memory',
+            'arguments': {'seed': 47, 'agent': 'command', 'tick': 8},
+        })
+        self.assertEqual(mem_resp.status_code, 200)
+        mem = mem_resp.json()['result']
+        self.assertEqual(set(mem.keys()) >= {'working', 'episodic', 'semantic', 'blackboard'}, True)
+
+        # 4. query_shortest_route
+        route_example = next(t['exampleArgs'] for t in manifest['tools'] if t['name'] == 'query_shortest_route')
+        route_resp = self.client.post('/api/mcp/call', json={
+            'method': 'tools/call', 'name': 'query_shortest_route',
+            'arguments': route_example,
+        })
+        self.assertEqual(route_resp.status_code, 200)
+        route = route_resp.json()['result']
+        self.assertTrue(route['reachable'])
+        self.assertGreater(route['hops'], 0)
+        self.assertGreater(route['distance_meters'], 0)
+
+        # 5. check_shelter_capacity
+        shelter_resp = self.client.post('/api/mcp/call', json={
+            'method': 'tools/call', 'name': 'check_shelter_capacity',
+            'arguments': {'seed': 47, 'tick': 12},
+        })
+        self.assertEqual(shelter_resp.status_code, 200)
+        self.assertEqual(len(shelter_resp.json()['result']['shelters']), 3)
+
+        # All 4 MCP resources
+        for resource in manifest['resources']:
+            res_resp = self.client.post('/api/mcp/call', json={
+                'method': 'resources/read', 'uri': resource['uri'],
+            })
+            self.assertEqual(res_resp.status_code, 200, resource['uri'])
+            self.assertEqual(res_resp.json()['result']['uri'], resource['uri'])
+
+        # Guardrail 422 rejections (unknown agent, out-of-range tick, negative seed, unknown URI)
+        bad_agent = self.client.post('/api/mcp/call', json={
+            'method': 'tools/call', 'name': 'inspect_agent_cot',
+            'arguments': {'seed': 47, 'agent': 'Rogue-Agent', 'tick': 5},
+        })
+        self.assertEqual(bad_agent.status_code, 422)
+        self.assertIn('guardrail', bad_agent.json())
+
+        bad_tick = self.client.post('/api/mcp/call', json={
+            'method': 'tools/call', 'name': 'inspect_agent_cot',
+            'arguments': {'seed': 47, 'agent': 'fire', 'tick': 999},
+        })
+        self.assertEqual(bad_tick.status_code, 422)
+
+        bad_seed = self.client.post('/api/mcp/call', json={
+            'method': 'tools/call', 'name': 'evaluate_guardrails',
+            'arguments': {'seed': -5},
+        })
+        self.assertEqual(bad_seed.status_code, 422)
+
+        bad_uri = self.client.post('/api/mcp/call', json={
+            'method': 'resources/read', 'uri': 'sentinel://forbidden/secret',
+        })
+        self.assertEqual(bad_uri.status_code, 422)
+
+        # Reasoning benchmark endpoint
+        bench_resp = self.client.get('/api/course/reasoning-benchmark', params={'seed': 47})
+        self.assertEqual(bench_resp.status_code, 200)
+        bench = bench_resp.json()
+        self.assertEqual(bench['seed'], 47)
+        self.assertEqual(bench['full_roster']['evacuated'], 24)
+        self.assertGreater(bench['deltas']['exposure_reduction_pct'], 80.0)
+
 
 if __name__ == '__main__':
     unittest.main()

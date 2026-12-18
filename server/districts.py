@@ -60,10 +60,16 @@ for location in ((817, 286), (620, 371), (606, 404), (262, 331)):
 SCENARIOS = {SCENARIO_ID: District('Johar Town', 'Lahore', tuple(_ignition), .045, _groups, _agents, _sites)}
 
 _ground = {cell: set() for cell in cells}
+_road_weight = {'arterial': 0.78, 'local': 1.0, 'service': 1.25, 'path': 1.55}
+ROAD_COSTS: dict[tuple[Pos, Pos], float] = {}
 for edge in artwork['roads']:
     a, b = tuple(edge['a']), tuple(edge['b'])
     _ground[a].add(b)
     _ground[b].add(a)
+    cost = distance(a, b) * _road_weight.get(edge.get('kind', 'local'), 1.0)
+    if (a, b) not in ROAD_COSTS or cost < ROAD_COSTS[(a, b)]:
+        ROAD_COSTS[(a, b)] = cost
+        ROAD_COSTS[(b, a)] = cost
 
 _air = {cell: set(neighbors) for cell, neighbors in _ground.items()}
 _local = {cell: [] for cell in cells}
@@ -90,6 +96,9 @@ for cell, candidates in _local.items():
         _fire[neighbor].add(cell)
 
 AIR_LINKS = {cell: tuple(sorted(neighbors)) for cell, neighbors in _air.items()}
+AIR_COSTS: dict[tuple[Pos, Pos], float] = {
+    (a, b): distance(a, b) for a, neighbors in AIR_LINKS.items() for b in neighbors
+}
 SPREAD_LINKS = {cell: tuple(sorted(neighbors)) for cell, neighbors in _fire.items()}
 artwork['spreadLinks'] = [(cell, neighbor) for cell, neighbors in SPREAD_LINKS.items() for neighbor in neighbors if cell < neighbor]
 artwork['scanMeters'] = {'civilians': CIVILIAN_SCAN, 'closures': CLOSURE_SCAN}

@@ -63,8 +63,47 @@ const policyForks = {
   fire: ['Is the tank down to one unit?', 'Request a refill', 'Continue the assignment'],
 };
 
+const abmConceptProfiles: Record<AgentReference['id'], { abmType: string; guardrails: string; memoryLayers: string }> = {
+  command: {
+    abmType: 'Hierarchical Coordinator (BDI + Contract Net)',
+    guardrails: 'Unique group claims · FIPA allowlist · Priority-road dispatch',
+    memoryLayers: 'Working (dispatch queue) · Episodic (trace log) · Shared Blackboard',
+  },
+  scout: {
+    abmType: 'Goal-Based Aerial Reconnaissance Agent',
+    guardrails: 'Airborne scan radius bounds · Verified FIPA sighting schema',
+    memoryLayers: 'Working (active call queue) · Episodic (confirmed sightings) · Semantic (district map)',
+  },
+  rescue: {
+    abmType: 'Goal-Based Extraction Agent',
+    guardrails: 'Road-closure safety (open edges only) · Single-group extraction lock',
+    memoryLayers: 'Working (target group) · Episodic (extraction history) · Semantic (road graph)',
+  },
+  medical: {
+    abmType: 'Utility-Based Transport & Routing Agent',
+    guardrails: 'Road-closure safety · Confirmed shelter reservation before transit',
+    memoryLayers: 'Working (patient load & reservation) · Episodic (handoffs) · Semantic (BFS cost graph)',
+  },
+  shelter: {
+    abmType: 'Utility-Based Resource Allocation Agent',
+    guardrails: 'Strict capacity invariant (occupancy + reserved ≤ capacity)',
+    memoryLayers: 'Working (bed ledger) · Episodic (admissions) · Shared Blackboard (reservations)',
+  },
+  logistics: {
+    abmType: 'Model-Based Reflex Replenishment Agent',
+    guardrails: 'Non-negative reserve stock · Road-closure safety · Refill cap',
+    memoryLayers: 'Working (tanker stock) · Episodic (deliveries) · Semantic (road graph)',
+  },
+  fire: {
+    abmType: 'Utility-Based Containment & Suppression Agent',
+    guardrails: 'Water bounds (0 ≤ water ≤ 3) · Road-closure safety · Thermal-break caps',
+    memoryLayers: 'Working (tank & priority targets) · Episodic (reopened roads) · Semantic (spread links)',
+  },
+};
+
 function Overview({ agent, peers, total, initialAction }: { agent: AgentReference; peers: AgentReference[]; total: number; initialAction?: string }) {
   const [question, yes, no] = policyForks[agent.id];
+  const conceptProfile = abmConceptProfiles[agent.id];
   return <div className="reference-content">
     <h3>Behavior profile</h3>
     <dl className="reference-meta">
@@ -73,6 +112,42 @@ function Overview({ agent, peers, total, initialAction }: { agent: AgentReferenc
       <div><dt>Roster</dt><dd>{agent.baseline ? 'Full and baseline' : 'Full roster'}</dd></div>
       <div><dt>Turn order</dt><dd>Agent {agent.schedule_order} of {total}</dd></div>
     </dl>
+    <section
+      aria-label="ABM course architecture summary"
+      style={{
+        marginTop: '14px',
+        padding: '13px 15px',
+        borderRadius: 'var(--r-md)',
+        border: '1px solid var(--border)',
+        background: 'var(--secondary)',
+        display: 'grid',
+        gap: '10px',
+      }}
+    >
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+        <strong style={{ fontSize: '12.5px', fontFamily: 'var(--display)', color: 'var(--text)' }}>ABM Course Profile</strong>
+        <Link
+          href="/concepts"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 650, color: 'var(--mint)' }}
+        >
+          Explore all 7 ABM Concepts <ArrowRight size={13} aria-hidden="true"/>
+        </Link>
+      </div>
+      <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px', margin: 0 }}>
+        <div style={{ padding: '8px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
+          <dt style={{ fontSize: '10.5px', fontWeight: 650, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>ABM Agent Type</dt>
+          <dd style={{ marginTop: '3px', fontSize: '12.5px', fontWeight: 600, color: 'var(--text)' }}>{conceptProfile.abmType}</dd>
+        </div>
+        <div style={{ padding: '8px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
+          <dt style={{ fontSize: '10.5px', fontWeight: 650, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Guardrails</dt>
+          <dd style={{ marginTop: '3px', fontSize: '12.5px', color: 'var(--fog)' }}>{conceptProfile.guardrails}</dd>
+        </div>
+        <div style={{ padding: '8px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
+          <dt style={{ fontSize: '10.5px', fontWeight: 650, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Memory Layers</dt>
+          <dd style={{ marginTop: '3px', fontSize: '12.5px', color: 'var(--fog)' }}>{conceptProfile.memoryLayers}</dd>
+        </div>
+      </dl>
+    </section>
     <p className="reference-intro"><strong>Custom fire deployment.</strong> {agent.deployment}</p>
     <div className="reference-capabilities">
       <section><h4><Eye size={16} aria-hidden="true"/>Perception</h4><ul>{agent.perceives.map(detail => <li key={detail}>{detail}</li>)}</ul></section>
@@ -217,26 +292,37 @@ export const Agents = memo(function Agents() {
   const peerIds = new Set(relationships.map(item => item.from === agent.id ? item.to : item.from));
   const peers = directory.agents.filter(entry => peerIds.has(entry.id));
 
-  return <div className="reference-layout">
-    <aside className="reference-index glass" aria-label="Agent directory index">
-      <header><h1><ContactRound size={17} aria-hidden="true"/> Agent directory</h1><span className="count-pill" aria-label={`${directory.agents.length} agents`}>{directory.agents.length}</span></header>
-      <div className="reference-search"><label className="search-field"><Search size={15} aria-hidden="true"/><input type="search" name="agent-search" aria-label="Search agents" placeholder="Search by name, code, or type…" value={filter} onChange={event => setFilter(event.target.value)}/></label></div>
-      <nav aria-label="Agent profiles"><ul>{results.map(entry => <li key={entry.id}>
-        <Link href={agentLink(entry.id, active)} scroll={false} aria-current={entry.id === agent.id ? 'page' : undefined}>
-          <RoleIcon profile={entry} size={36}/><span><strong>{entry.name}</strong><small>{entry.model}</small></span><code>{entry.code}</code>
-        </Link>
-      </li>)}</ul></nav>
-      {results.length === 0 && <Empty>No agents match your search.</Empty>}
-    </aside>
+  return <>
+    <header className="page-header">
+      <div className="page-header-copy">
+        <h1>Agent Lab</h1>
+        <p>Inspect each Python agent’s perception scope, FIPA relationships, example messages, and live executable policy code.</p>
+      </div>
+      <div className="page-header-actions">
+        <span className="count-pill mono">{directory.agents.length} roles · {directory.relationships.length} protocol links</span>
+      </div>
+    </header>
+    <div className="reference-layout">
+      <aside className="reference-index glass" aria-label="Agent directory index">
+        <header><h2><ContactRound size={16} aria-hidden="true"/> Agent directory</h2><span className="count-pill" aria-label={`${directory.agents.length} agents`}>{directory.agents.length}</span></header>
+        <div className="reference-search"><label className="search-field"><Search size={15} aria-hidden="true"/><input type="search" name="agent-search" aria-label="Search agents" placeholder="Search by name, code, or type…" value={filter} onChange={event => setFilter(event.target.value)}/></label></div>
+        <nav aria-label="Agent profiles"><ul>{results.map(entry => <li key={entry.id}>
+          <Link href={agentLink(entry.id, active)} scroll={false} aria-current={entry.id === agent.id ? 'page' : undefined}>
+            <RoleIcon profile={entry} size={36}/><span><strong>{entry.name}</strong><small>{entry.model}</small></span><code>{String(entry.schedule_order).padStart(2, '0')} · {entry.code}</code>
+          </Link>
+        </li>)}</ul></nav>
+        {results.length === 0 && <Empty>No agents match your search.</Empty>}
+      </aside>
 
-    <article className="reference-profile glass" aria-labelledby="profile-heading" style={{ '--role-color': `var(--role-${agent.id})` } as CSSProperties}>
-      <header className="reference-identity"><RoleIcon profile={agent} size={49}/><div><h2 id="profile-heading">{agent.name}</h2><p>{agent.summary}</p></div><code>{agent.code}</code></header>
-      <nav className="reference-tabs" aria-label="Agent profile sections">{sections.map(({ id, label, icon: Icon }) =>
-        <Link href={agentLink(agent.id, id)} scroll={false} key={id} aria-current={id === active ? 'page' : undefined}><Icon size={15} aria-hidden="true"/>{label}</Link>)}</nav>
-      {active === 'overview' && <Overview key={`${agent.id}:${params.get('action') ?? ''}`} agent={agent} peers={peers} total={directory.agents.length} initialAction={params.get('action') ?? undefined}/>}
-      {active === 'relationships' && <Relationships agent={agent} directory={directory} relationships={relationships}/>}
-      {active === 'messages' && <MessageExamples key={agent.id} agent={agent} directory={directory}/>}
-      {active === 'implementation' && <Implementation key={agent.id} agent={agent}/>}
-    </article>
-  </div>;
+      <article className="reference-profile glass" aria-labelledby="profile-heading" style={{ '--role-color': `var(--role-${agent.id})` } as CSSProperties}>
+        <header className="reference-identity"><RoleIcon profile={agent} size={49}/><div><h2 id="profile-heading">{agent.name}</h2><p>{agent.summary}</p></div><code>{agent.code}</code></header>
+        <nav className="reference-tabs" aria-label="Agent profile sections">{sections.map(({ id, label, icon: Icon }) =>
+          <Link href={agentLink(agent.id, id)} scroll={false} key={id} aria-current={id === active ? 'page' : undefined}><Icon size={15} aria-hidden="true"/>{label}</Link>)}</nav>
+        {active === 'overview' && <Overview key={`${agent.id}:${params.get('action') ?? ''}`} agent={agent} peers={peers} total={directory.agents.length} initialAction={params.get('action') ?? undefined}/>}
+        {active === 'relationships' && <Relationships agent={agent} directory={directory} relationships={relationships}/>}
+        {active === 'messages' && <MessageExamples key={agent.id} agent={agent} directory={directory}/>}
+        {active === 'implementation' && <Implementation key={agent.id} agent={agent}/>}
+      </article>
+    </div>
+  </>;
 });

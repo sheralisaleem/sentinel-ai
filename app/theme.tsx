@@ -49,10 +49,15 @@ export function ThemeControl() {
     try { localStorage.setItem(preferenceKey, next); } catch { /* Apply the preference for this session. */ }
   }
 
-  const Icon = icons[theme];
-  return <label className="theme-control"><Icon size={16} aria-hidden="true"/><span className="sr-only">Color theme</span>
-    <select value={theme} onChange={event => change(event.target.value as Theme)}>
-      {options.map(option => <option key={option} value={option}>{option[0].toUpperCase() + option.slice(1)}</option>)}
-    </select>
-  </label>;
+  const labels: Record<Theme, string> = { light: 'Light', dark: 'Dark', system: 'System' };
+  return <div className="theme-control" role="group" aria-label="Color theme">
+    {options.map(option => {
+      const Icon = icons[option];
+      return <button key={option} type="button" className="theme-option" aria-pressed={theme === option}
+        title={`${labels[option]} theme`} aria-label={`${labels[option]} theme`} onClick={() => change(option)}>
+        <Icon size={14} aria-hidden="true"/>
+        <span className="theme-option-label">{labels[option]}</span>
+      </button>;
+    })}
+  </div>;
 }

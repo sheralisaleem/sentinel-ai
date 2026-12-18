@@ -150,8 +150,23 @@ const RouteHistory = memo(function RouteHistory({ map, run, tick, roles, focusRo
 
 const mapIcons = { ...roleIcons, scout: Drone, medical: Ambulance, fire: FireExtinguisher, logistics: Truck };
 
+function smoothHeading(prev: number | undefined, target: number, blend: number) {
+  if (prev === undefined) return target;
+  const delta = ((target - prev + 540) % 360) - 180;
+  return prev + delta * blend;
+}
+
+function easeProgress(progress: number, continuing: boolean) {
+  if (progress <= 0 || progress >= 1) return progress;
+  const smooth = progress * progress * (3 - 2 * progress);
+  if (continuing) return progress * 0.84 + smooth * 0.16;
+  return progress < 0.5 ? 2 * progress * progress : 1 - ((-2 * progress + 2) ** 2) / 2;
+}
+
 function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, event, motion, symbolScale, run, showEnvironment, onAgent, destination, angle, pitch, signals }: MotionProps & { destination?: Pos; angle?: number; pitch:number; signals?:boolean }) {
   const progress = useTravel(previous, motion);
+  const headings = useRef(new Map<UnitId, number>());
+  const priorFrame = frame.tick >= 2 ? run.frames[frame.tick - 2] : undefined;
   const offsets = useMemo(() => agentOffsets(map, frame, roles, symbolScale, showEnvironment, angle, pitch), [map, frame, roles, symbolScale, showEnvironment, angle, pitch]);
   const previousOffsets = useMemo(() => previous ? agentOffsets(map, previous, roles, symbolScale, showEnvironment, angle, pitch) : undefined,
     [map, previous, roles, symbolScale, showEnvironment, angle, pitch]);
@@ -160,13 +175,34 @@ function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, eve
     if (!agent) return [];
     const old = previous?.agents[profile.id];
     const from = old?.pos ?? agent.pos;
+    const moved = !sameCell(from, agent.pos);
+    const priorPos = priorFrame?.agents[profile.id]?.pos;
+    const continuing = moved && !!priorPos && !sameCell(priorPos, from);
+    const eased = moved ? easeProgress(progress, continuing) : progress;
     const offset = offsets[profile.id] ?? [0, 0];
     const priorOffset = previousOffsets?.[profile.id] ?? offset;
-    const trail = traveledRoute(routePoints(map, [from, agent.pos], profile.role === 'scout'), progress);
+    const trail = traveledRoute(routePoints(map, [from, agent.pos], profile.role === 'scout'), eased);
     const traveled = trail[trail.length - 1];
-    const [x, y] = between(priorOffset, offset, progress);
-    return [{ profile, agent, trail, anchor: traveled, position: [traveled[0] + x * symbolScale, traveled[1] + y * symbolScale] as Pos,
-      shifted: Math.hypot(x, y) > 3, moved: !sameCell(from, agent.pos) }];
+    // Fade junction collision offsets mid-transit so moving vehicles stay centered on roads.
+    const midFactor = moved ? 1 - 0.65 * Math.sin(Math.PI * eased) : 1;
+    const [rawX, rawY] = between(priorOffset, offset, eased);
+    const x = rawX * midFactor;
+    const y = rawY * midFactor;
+    const a = trail.at(-2), b = trail.at(-1)!;
+    let rawHeading = headings.current.get(profile.id);
+    if (moved && a && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.15) {
+      const targetAngle = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+      rawHeading = smoothHeading(rawHeading, targetAngle, 0.34);
+    } else if (profile.role === 'fire' && agent.status === 'Suppressing' && agent.target) {
+      const [tx, ty] = junction(map, agent.target);
+      const aimAngle = Math.atan2(ty - b[1], tx - b[0]) * 180 / Math.PI;
+      rawHeading = smoothHeading(rawHeading, aimAngle, 0.25);
+    } else if (rawHeading === undefined) {
+      rawHeading = 0;
+    }
+    headings.current.set(profile.id, rawHeading);
+    return [{ profile, agent, trail, heading: rawHeading, anchor: traveled, position: [traveled[0] + x * symbolScale, traveled[1] + y * symbolScale] as Pos,
+      shifted: Math.hypot(x, y) > 3, moved }];
   });
   const focus = markers.find(marker => marker.profile.id === focusRole);
   const packet = !pinnedRole ? event?.packet : undefined;
@@ -177,6 +213,12 @@ function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, eve
   const focusColor = { '--unit-color': `var(--role-${focusRole && unitRole(focusRole)})` } as CSSProperties;
   return <g>
     {focusRole && <RouteHistory map={map} run={run} tick={frame.tick} roles={roles} focusRole={focusRole}/>}
+    {markers.map(({ profile, agent }) => {
+      if (profile.id === focusRole || !agent.route || agent.route.length <= 1) return null;
+      const pts = routePoints(map, agent.route, profile.role === 'scout');
+      if (pts.length <= 1) return null;
+      return <path key={`ambient-${profile.id}`} className="ambient-route" style={{ '--unit-color': `var(--role-${profile.role})` } as CSSProperties} d={lineThrough(pts)} aria-hidden="true"/>;
+    })}
     {planned && planned.length > 1 && <path className="planned-route" data-route={focusRole} d={lineThrough(planned)} style={focusColor} aria-hidden="true"/>}
     {target && !destination && <g className="agent-goal" transform={`translate(${target[0]},${target[1]}) scale(${symbolScale})`} style={focusColor} aria-hidden="true"><circle r="9.5"/><FlagTriangleRight x={-5.5} y={-5.5} size={11}/></g>}
     {markers.filter(marker => marker.moved).map(({ profile, trail }) => <path key={profile.id} className="current-track" data-focus={profile.id === focusRole}
@@ -192,9 +234,7 @@ function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, eve
     })}
     {signals && <RadioLinks messages={run.messages.filter(m => m.tick===frame.tick)}
       points={new Map(markers.map(m=>[m.profile.id,m.position]))} scale={symbolScale} progress={progress}/>}
-    {markers.map(({ profile, agent, trail, moved, position: [x, y] }) => {
-      const a=trail.at(-2), b=trail.at(-1)!;
-      const heading=a ? Math.atan2((b[1]-a[1]),b[0]-a[0])*180/Math.PI : 0;
+    {markers.map(({ profile, agent, heading, moved, position: [x, y] }) => {
       const direction=(heading+(angle??0))*Math.PI/180;
       const yaw=Math.atan2(Math.sin(direction)*(angle===undefined?1:pitch),Math.cos(direction))*180/Math.PI;
       const vehicle=profile.role!=='command' && profile.role!=='shelter';
@@ -204,6 +244,8 @@ function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, eve
       const number = profile.id === profile.role ? undefined : profile.id.split('-')[1];
       const aboard = profile.role === 'medical' && frame.groups.find(group => group.status === 'in_transit' &&
         (agent.group_id === group.id || (agent.group_id === undefined && profile.id === 'medical')))?.size;
+      const level = profile.role === 'fire' ? frame.metrics.water / 3 : profile.role === 'logistics' ? frame.metrics.stock / 18 : undefined;
+      const busy = moved || agent.status === 'Suppressing' || agent.status.startsWith('Investigating') || agent.status === 'Extracting';
       const label = aboard ? `${aboard} aboard` : profile.short;
       const labelWidth = Math.max(34, label.length * 5.5 + 12);
       return <g key={profile.id} className="map-agent" data-role={profile.role} data-unit={profile.id} data-focus={active}
@@ -214,7 +256,7 @@ function MovingOverlay({ map, frame, previous, roles, focusRole, pinnedRole, eve
           {exchanging && !active && <circle r="16.5" className="unit-exchange-ring"/>}
           {vehicle ? <>
             <circle r="15" fill="#061326" fillOpacity=".35"/>
-            <Vehicle role={profile.role} heading={yaw} busy={moved || agent.status==='Suppressing'}/>
+            <Vehicle role={profile.role} heading={yaw} busy={busy} level={level}/>
           </> : <><circle r="13.3" className="unit-token"/><Icon x={-7.3} y={-7.3} size={14.6} strokeWidth={2}/></>}
           {agent.status==='Extracting' || (agent.status==='Transporting' && !moved && aboard)
             ? <g className="passengers" fill="#ffc96a">{[0,1,2].map(i=><circle key={i} r="2.3" cx={-18-i*5} cy={6-i*3}/>)}</g> : null}

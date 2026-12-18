@@ -3,17 +3,20 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from statistics import mean
 from threading import Lock
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import JSONResponse
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from .agent_directory import agent_reference
 from .agents import POLICIES
 from .catalog import PROFILES, PROTOCOL, RELATIONSHIPS, TRIAGE
+from .course_concepts import build_reasoning_benchmark
 from .districts import HEIGHT, NETWORKS, SCENARIO_ID, SCENARIOS, WIDTH, Pos
+from .mcp_server import McpGuardrailError, execute_mcp_call, get_mcp_manifest
 from .world import ACTIVE, MAX_CREWS, MAX_TICKS, TICKS, World
 
 Scenario = Literal['johar-town']
@@ -189,3 +192,41 @@ def evaluate(scenario: Scenario = SCENARIO_ID, seed: int = Query(47, ge=0, le=10
                      for metric in ('evacuated', 'exposure', 'messages', 'reopened')} for group in ('full', 'baseline')}
     return {'max_ticks': max_ticks, 'scenario': scenario, 'origin': selected_origin, 'medical_units': medical_units, 'rescue_units': rescue_units,
             'trials': trials, 'rows': rows, 'means': means}
+
+
+class McpCallRequest(BaseModel):
+    method: str
+    name: str | None = None
+    arguments: dict[str, Any] | None = None
+    uri: str | None = None
+
+
+@app.get('/api/mcp/manifest')
+def mcp_manifest():
+    return get_mcp_manifest()
+
+
+@app.post('/api/mcp/call')
+def mcp_call(request: McpCallRequest):
+    try:
+        return execute_mcp_call(
+            request.method,
+            name=request.name,
+            arguments=request.arguments,
+            uri=request.uri,
+            get_run_fn=get_run,
+        )
+    except McpGuardrailError as exc:
+        return JSONResponse(
+            status_code=422,
+            content={
+                'error': 'mcp_guardrail_violation',
+                'guardrail': exc.guardrail,
+                'message': exc.message,
+            },
+        )
+
+
+@app.get('/api/course/reasoning-benchmark')
+def course_reasoning_benchmark(seed: int = Query(47, ge=0, le=1000000)):
+    return build_reasoning_benchmark(seed=seed, get_run_fn=get_run)

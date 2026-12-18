@@ -1,4 +1,4 @@
-from collections import deque
+from heapq import heappop, heappush
 from dataclasses import dataclass, field
 from random import Random
 from typing import Any, Literal, cast
@@ -6,7 +6,7 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, Field
 
 from .catalog import PROFILES, Performative, Role
-from .districts import AIR_LINKS, NETWORKS, SCENARIOS, SPREAD_LINKS, Pos, distance, group_positions, incident_deployment, nearest_road, point
+from .districts import AIR_COSTS, AIR_LINKS, NETWORKS, ROAD_COSTS, SCENARIOS, SPREAD_LINKS, Pos, distance, group_positions, incident_deployment, nearest_road, point
 
 TICKS = 240
 MAX_TICKS = 480
@@ -121,7 +121,7 @@ class World:
         self.rng = Random(seed)
         settings = SCENARIOS[scenario]
         self.roads, _ = NETWORKS[scenario]
-        self._paths: dict[tuple, tuple[dict[Pos, Pos | None], deque[Pos]]] = {}
+        self._paths: dict[tuple, tuple[dict[Pos, Pos | None], dict[Pos, float], list[tuple[float, Pos]], set[Pos]]] = {}
         self.spread = settings.spread
         ignition = (origin,) if origin is not None else settings.ignition
         self.fire = {pos: 0.67 + self.rng.random() * 0.15 for pos in ignition}
@@ -181,30 +181,57 @@ class World:
     def neighbors(self, pos: Pos):
         return self.roads[pos]
 
-    def path(self, start: Pos, target: Pos, airborne=False):
+    def _search(self, start: Pos, target: Pos, airborne=False):
         blocked = frozenset() if airborne else frozenset(pos for pos in self.fire if self.blocked(pos))
-        key = (start, airborne, blocked)
         if target in blocked and target != start:
-            return []
-        # Resume BFS for the next query from this origin. Complete each expanded
-        # junction so that route ties match the exhaustive traversal.
+            return None, float('inf')
+        hazards = () if airborne else tuple(sorted((pos, round(intensity, 2)) for pos, intensity in self.fire.items() if pos not in blocked))
+        key = (start, airborne, blocked, hazards)
+        # Resume Dijkstra for the next query from this origin. Ground vehicles prefer
+        # arterial boulevards (ROAD_COSTS) and detour around active unblocked fires.
         if key not in self._paths:
-            self._paths[key] = ({start: None}, deque([start]))
-        parents, queue = self._paths[key]
+            self._paths[key] = ({start: None}, {start: 0.0}, [(0.0, start)], set())
+        parents, best_cost, heap, settled = self._paths[key]
         roads = AIR_LINKS if airborne else self.roads
-        while queue and target not in parents:
-            current = queue.popleft()
+        edge_costs = AIR_COSTS if airborne else ROAD_COSTS
+        fire_map = None if airborne else self.fire
+        while heap and target not in settled:
+            cost, current = heappop(heap)
+            if current in settled:
+                continue
+            settled.add(current)
+            if current == target:
+                break
             for neighbor in roads[current]:
-                if neighbor not in parents and neighbor not in blocked:
+                if neighbor in settled or neighbor in blocked:
+                    continue
+                step = edge_costs.get((current, neighbor))
+                if step is None:
+                    step = distance(current, neighbor)
+                if fire_map and neighbor in fire_map and neighbor != target:
+                    step += 420.0 * fire_map[neighbor]
+                next_cost = cost + step
+                if next_cost < best_cost.get(neighbor, float('inf')):
+                    best_cost[neighbor] = next_cost
                     parents[neighbor] = current
-                    queue.append(neighbor)
-        if target not in parents:
+                    heappush(heap, (next_cost, neighbor))
+        if target not in settled:
+            return None, float('inf')
+        return parents, best_cost[target]
+
+    def path(self, start: Pos, target: Pos, airborne=False):
+        parents, _ = self._search(start, target, airborne)
+        if parents is None:
             return []
         route = [target]
         while (parent := parents[route[-1]]) is not None:
             route.append(parent)
         route.reverse()
         return route
+
+    def route_cost(self, start: Pos, target: Pos, airborne=False):
+        _, cost = self._search(start, target, airborne)
+        return cost
 
     def move(self, role: str, target: Pos, airborne=False, steps=1):
         agent = self.agents[role]
@@ -239,8 +266,7 @@ class World:
         return {self.agents[peer].group_id for peer in self.units[unit_role(unit)] if peer != unit}
 
     def pickup_distance(self, unit: str, target: Pos):
-        route = self.path(self.agents[unit].pos, target)
-        return len(route) if route else float('inf')
+        return self.route_cost(self.agents[unit].pos, target)
 
     def can_claim(self, unit: str, group: Group):
         pool = self.units[unit_role(unit)]

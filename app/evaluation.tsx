@@ -1,6 +1,6 @@
 'use client';
 
-import { Activity, ArrowDownToLine, BarChart3, BookOpen, FlaskConical, GitCompareArrows, Network, Play, Route, ScrollText } from 'lucide-react';
+import { Activity, ArrowDownToLine, BarChart3, BookOpen, GitCompareArrows, Network, Play, Route, ScrollText } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api, coordinate, setupQuery, type Evaluation, type EvaluationMetric } from './model';
 import { PairedReplay } from './paired-replay';
@@ -76,23 +76,38 @@ export function EvaluationView() {
   const equal = differences.filter(delta => delta === 0).length;
 
   return <>
-    <h1 className="sr-only">Evaluation</h1>
-    <section className="glass experiment-controls"><div><SectionTitle icon={FlaskConical}>Paired scenario experiment</SectionTitle><p>Both rosters start from the same district and random seed for each pair. The baseline Medical Unit handles extraction and shelter selection.</p></div>
-      <form onSubmit={event => { event.preventDefault(); setRequest(previous => ({ count: draft, revision: previous.revision + 1 })); }}><label>Trial pairs<input type="number" min="2" max="24" step="1" required value={Number.isNaN(draft) ? '' : draft} onChange={event => setDraft(event.target.valueAsNumber)}/></label><button className="button primary" disabled={busy}><Play size={14} fill="currentColor"/>{busy ? 'Running trials…' : 'Run trials'}</button><button className="button secondary" type="button" disabled={busy || !data} onClick={download}><ArrowDownToLine size={16}/>Export CSV</button></form>
-    </section>
+    <header className="page-header">
+      <div className="page-header-copy">
+        <h1>Evaluation</h1>
+        <p>Paired multi-seed benchmark comparing the full 7-agent roster against the 3-role baseline under identical fire ignitions and civilian placements.</p>
+      </div>
+      <form className="page-header-actions experiment-controls-inline" onSubmit={event => { event.preventDefault(); setRequest(previous => ({ count: draft, revision: previous.revision + 1 })); }}>
+        <label className="select-field"><span>Trial pairs</span><input type="number" min="2" max="24" step="1" required value={Number.isNaN(draft) ? '' : draft} onChange={event => setDraft(event.target.valueAsNumber)} style={{ width: 52, textAlign: 'right' }}/></label>
+        <button className="button primary" disabled={busy}><Play size={14} fill="currentColor"/>{busy ? `Running ${progress}/${request.count}…` : 'Run trials'}</button>
+        <button className="button" type="button" disabled={busy || !data} onClick={download}><ArrowDownToLine size={15}/>Export CSV</button>
+      </form>
+    </header>
     {error && <div className="error glass" role="alert">{error}</div>}
-    {!data && !error && <section className="glass"><Empty>Completed {progress} of {request.count} matched pairs…</Empty></section>}
+    {!data && !error && <section className="glass skeleton-stack" role="status" aria-label={`Completed ${progress} of ${request.count} matched pairs`}>
+      <div className="skeleton-grid">{Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton-card"/>)}</div>
+      <div className="skeleton-bar" style={{ width: '48%' }}/>
+      <div className="skeleton-card" style={{ height: 220 }}/>
+      <p className="muted mono" style={{ fontSize: 12 }}>Running matched seed pairs: {progress} of {request.count} complete…</p>
+    </section>}
     {data && <div aria-busy={busy} className={busy ? 'view-busy' : ''}>
-      <dl className="trial-summary" aria-label="Mean results across paired trials">{measures.map(item => {
+      <div className="trial-summary" role="group" aria-label="Mean results across paired trials — click a metric to inspect by seed">{measures.map(item => {
         const full = data.means.full[item.key], base = data.means.baseline[item.key];
         const diff = full - base;
         const change = base ? diff / base * 100 : diff;
         const favorable = item.key === 'exposure' ? diff < 0 : diff > 0;
-        return <div key={item.key}><dt>{item.label}</dt><dd>{full} <small>vs {base} baseline</small></dd>
-          <span data-tone={!diff || item.key === 'messages' ? 'neutral' : favorable ? 'gain' : 'loss'}>
-            {change > 0 ? '+' : ''}{Number(change.toFixed(1))}{base ? '%' : ' absolute'}{item.key === 'exposure' && ' · lower is better'}
-          </span></div>;
-      })}</dl>
+        return <button key={item.key} type="button" className="trial-summary-card" aria-pressed={metric === item.key} onClick={() => setMetric(item.key)}>
+          <span className="trial-label">{item.label}</span>
+          <strong>{full} <small>vs {base} baseline</small></strong>
+          <span className="trial-delta" data-tone={!diff || item.key === 'messages' ? 'neutral' : favorable ? 'gain' : 'loss'}>
+            {change > 0 ? '+' : ''}{Number(change.toFixed(1))}{base ? '%' : ' abs'}{item.key === 'exposure' && ' · lower is better'}
+          </span>
+        </button>;
+      })}</div>
       <p className="trial-caption">Across {data.trials} matched seeds, the full roster evacuated more people in {data.rows.filter(row => row.full.evacuated > row.baseline.evacuated).length} runs and tied in {data.rows.filter(row => row.full.evacuated === row.baseline.evacuated).length}.</p>
       {district && catalog && <PairedReplay key={`${data.max_ticks}:${data.scenario}:${data.rows.at(0)?.seed}:${data.trials}:${data.origin?.join(',')}:${data.medical_units}:${data.rescue_units}`} data={data} district={district} roles={catalog.roles}/>}
 

@@ -105,7 +105,12 @@ export function Messages() {
 
   return (
     <>
-      <h1 className="sr-only">Message Flow</h1>
+      <header className="page-header">
+        <div className="page-header-copy">
+          <h1>Message Flow</h1>
+          <p>Watch autonomous Python agents coordinate in real time over FIPA-ACL channels, inspect agent reasoning, and trace causal handoff threads.</p>
+        </div>
+      </header>
       {error ? (
         <div className="error glass" role="alert">
           <CircleAlert size={18} aria-hidden="true" />

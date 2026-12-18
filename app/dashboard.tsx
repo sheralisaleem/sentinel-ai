@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Activity, BarChart3, ChevronDown, ContactRound, Layers, Map, Radio, Settings2, X } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { Activity, BarChart3, ChevronDown, ContactRound, GraduationCap, Layers, Map, PanelLeftClose, PanelLeftOpen, Radio, Settings2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Agents } from './agents';
+import Concepts from './concepts';
 import { EvaluationView } from './evaluation';
 import { Messages } from './messages';
 import { Operations } from './operations';
@@ -14,19 +15,33 @@ import { useSimulation } from './simulation';
 import { ThemeControl } from './theme';
 import { Logo } from './ui';
 
-const pages = [
-  { href: '/', label: 'Operations', icon: Map },
-  { href: '/agents', label: 'Agent Lab', icon: ContactRound },
-  { href: '/messages', label: 'Message Flow', icon: Radio },
-  { href: '/evaluation', label: 'Evaluation', icon: BarChart3 },
-  { href: '/tech-stack', label: 'Tech Stack', icon: Layers },
+const navGroups = [
+  {
+    label: 'Operations',
+    items: [
+      { href: '/', label: 'Command Center', short: 'Operations', icon: Map },
+      { href: '/messages', label: 'Message Flow', short: 'Messages', icon: Radio },
+      { href: '/evaluation', label: 'Evaluation', short: 'Evaluation', icon: BarChart3 },
+    ],
+  },
+  {
+    label: 'Architecture',
+    items: [
+      { href: '/agents', label: 'Agent Lab', short: 'Agent Lab', icon: ContactRound },
+      { href: '/concepts', label: 'ABM Concepts', short: 'Concepts', icon: GraduationCap },
+      { href: '/tech-stack', label: 'Tech Stack', short: 'Tech Stack', icon: Layers },
+    ],
+  },
 ] as const;
+
+const sidebarKey = 'sentinel-sidebar-collapsed';
 
 function RunSettings({ forRecording }: { forRecording: boolean }) {
   const { seed, origin, staffing, catalog, configure, loading } = useSimulation();
   const modal = useRef<HTMLDialogElement>(null);
   const [draftSeed, setDraftSeed] = useState(seed);
   const [draftStaffing, setDraftStaffing] = useState(staffing);
+  const totalUnits = 5 + staffing.rescue_units + staffing.medical_units;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,8 +50,11 @@ function RunSettings({ forRecording }: { forRecording: boolean }) {
   }
 
   return <>
-    <button className="button top-scenario" disabled={!forRecording && (!catalog || loading)} onClick={() => { setDraftSeed(seed); setDraftStaffing(staffing); modal.current?.showModal(); }}>
-      <Settings2 size={15} aria-hidden="true"/><span>Run settings</span><ChevronDown size={14} aria-hidden="true"/>
+    <button className="button top-scenario" title={`Run settings · Seed ${seed} · ${totalUnits} units`}
+      disabled={!forRecording && (!catalog || loading)} onClick={() => { setDraftSeed(seed); setDraftStaffing(staffing); modal.current?.showModal(); }}>
+      <Settings2 size={15} aria-hidden="true"/>
+      <span className="scenario-meta"><strong>Run settings</strong><small className="mono">Seed {seed} · {totalUnits} units</small></span>
+      <ChevronDown size={14} aria-hidden="true"/>
     </button>
     <dialog className="glass config-modal" ref={modal} aria-labelledby="scenario-heading">
       <form onSubmit={submit}>
@@ -65,19 +83,54 @@ export function Dashboard() {
   const directory = path === '/agents';
   const messageFlow = path === '/messages';
   const techStack = path === '/tech-stack';
+  const concepts = path === '/concepts';
   const { catalog, frame, run, error, loading, configure, seed } = useSimulation();
+  const [railCollapsed, setRailCollapsed] = useState(false);
 
-  return <div className="workspace" data-operations={path === '/'}>
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(sidebarKey) === '1') setRailCollapsed(true);
+    } catch { /* Ignore storage access issues. */ }
+  }, []);
+
+  function toggleSidebar() {
+    setRailCollapsed(current => {
+      const next = !current;
+      try { localStorage.setItem(sidebarKey, next ? '1' : '0'); } catch { /* Ignore storage errors. */ }
+      return next;
+    });
+  }
+
+  return <div className="workspace" data-operations={path === '/'} data-rail-collapsed={railCollapsed}>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="topbar">
       <div className="topbar-inner">
-        <Link href="/" className="brand" aria-label="Sentinel AI"><Logo/><strong>Sentinel<span>AI</span></strong></Link>
-        <nav aria-label="Main navigation">{pages.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={`nav-link ${path === href ? 'current' : ''}`} aria-current={path === href ? 'page' : undefined}><Icon size={16} strokeWidth={1.7} aria-hidden="true"/>{label}</Link>)}</nav>
-        <div className="top-actions">{!directory && !techStack && <RunSettings forRecording={messageFlow}/>}<ThemeControl/></div>
+        <div className="brand-row">
+          <Link href="/" className="brand" aria-label="Sentinel AI">
+            <Logo/>
+            <span className="brand-copy"><strong>Sentinel<span>AI</span></strong><small>Johar Town ABM</small></span>
+          </Link>
+          <button type="button" className="icon-button sidebar-toggle" aria-label={railCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={railCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleSidebar}>
+            {railCollapsed ? <PanelLeftOpen size={16} aria-hidden="true"/> : <PanelLeftClose size={16} aria-hidden="true"/>}
+          </button>
+        </div>
+        <nav aria-label="Main navigation">
+          {navGroups.map(group => <div key={group.label} className="nav-group">
+            <span className="nav-group-label">{group.label}</span>
+            {group.items.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} title={label} className={`nav-link ${path === href ? 'current' : ''}`} aria-current={path === href ? 'page' : undefined}>
+                <Icon size={17} strokeWidth={1.75} aria-hidden="true"/>
+                <span>{label}</span>
+              </Link>
+            ))}
+          </div>)}
+        </nav>
+        <div className="top-actions">{!directory && !techStack && !concepts && <RunSettings forRecording={messageFlow}/>}<ThemeControl/></div>
       </div>
     </header>
       <main className="main-content" id="main-content" tabIndex={-1}>
-        {directory ? <Agents/> : messageFlow ? <Messages/> : techStack ? <TechStack/> : <>
+        {directory ? <Agents/> : messageFlow ? <Messages/> : techStack ? <TechStack/> : concepts ? <Concepts/> : <>
         {error && <div className="error glass" role="alert"><Activity size={18}/><div><strong>Could not load the simulation</strong><p>{error}</p></div><button className="button" onClick={() => configure(seed)}>Retry</button></div>}
         {!error && (!catalog || !frame || !run) && <div className="loading glass" role="status"><Logo/><strong>Loading the simulation…</strong></div>}
         {catalog && frame && run && !error && <div className={loading ? 'view-busy' : ''} aria-busy={loading}>

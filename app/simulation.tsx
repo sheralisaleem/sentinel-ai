@@ -178,7 +178,7 @@ export function SimulationProvider({ children, initialSeed = 47, initialOrigin =
   const [muted, setMuted] = useState(false);
   const alertMuted = parent?.alertMuted ?? muted;
   const setAlertMuted = parent?.setAlertMuted ?? setMuted;
-  const needsSimulation = path !== '/agents' && path !== '/messages' && path !== '/tech-stack';
+  const needsSimulation = path !== '/agents' && path !== '/messages' && path !== '/tech-stack' && path !== '/concepts';
   const [enabled, setEnabled] = useState(needsSimulation);
   useEffect(() => { if (needsSimulation) setEnabled(true); }, [needsSimulation]);
   const simulation = useSimulationState(enabled, initialSeed, initialOrigin, initialStaffing, autoStart, alertMuted, initialCatalog);
