@@ -88,6 +88,33 @@ Every core Agent-Based Modelling concept is genuinely backed by real Python simu
 | **6** | **Model Context Protocol (MCP)** | `/mcp` | Dedicated flagship **MCP Server Studio** backed by `server/mcp_server.py` (`protocolVersion: "2025-03-26"`), exposing 5 executable tools, 4 read-only `sentinel://` resources, and 3 prompt templates over JSON-RPC 2.0. |
 | **7** | **Memory Architecture** | `/concepts?tab=memory` | 4-tier cognitive memory model (`Working`, `Episodic`, `Semantic`, `Shared Blackboard`) backed by `inspect_agent_memory`, with height-limited live quadrants and full-screen JSON inspection popups. |
 
+### Per-Agent 6-Stage Chain of Thought & Safety Gate
+
+```mermaid
+flowchart LR
+    S1["01 · Perceive<br/>Sensors, fire sites, inbox"]
+    S2["02 · Memory<br/>Working · Episodic<br/>Semantic · Blackboard"]
+    S3{"03 · Guardrails<br/>4 Safety Gates"}
+    S4["04 · Reasoning<br/>Weighted Dijkstra<br/>+ Utility U(target)"]
+    S5["05 · Action<br/>Move, suppress,<br/>extract, admit"]
+    S6["06 · FIPA-ACL<br/>Typed speech act<br/>+ correlation_id"]
+    BLK["Blocked / Clamped<br/>HTTP 422 or Safe Reroute"]
+
+    S1 --> S2 --> S3
+    S3 -->|"Invariants Pass"| S4 --> S5 --> S6
+    S3 -.->|"Violation Detected"| BLK
+
+    classDef stage fill:#0f172a,stroke:#38bdf8,stroke-width:1.5px,color:#f8fafc
+    classDef gate fill:#064e3b,stroke:#10b981,stroke-width:2px,color:#ecfdf5
+    classDef core fill:#1e3a8a,stroke:#60a5fa,stroke-width:2px,color:#eff6ff
+    classDef block fill:#7f1d1d,stroke:#ef4444,stroke-width:1.5px,color:#fef2f2
+
+    class S1,S2,S5,S6 stage
+    class S3 gate
+    class S4 core
+    class BLK block
+```
+
 ---
 
 ## 🤖 Autonomous 7-Agent Roster
@@ -104,23 +131,45 @@ The LangGraph tick scheduler advances fire spread, then executes **7 specialized
 | **06** | **Medical Unit** | `MED-01` | Goal / Utility Executor | `server/agents/medical.py` | Claims extracted groups by triage severity, queries Shelter for reachable beds, rebooks around closures, and delivers patients. |
 | **07** | **Shelter Coordinator** | `SHL-01` | Model-Based Allocator | `server/agents/shelter.py` | Enforces `occupancy + reserved ≤ capacity` across 3 Johar Town relief intakes (`10 / 10 / 8` beds) and confirms final admissions. |
 
-### FIPA-ACL Evacuation Choreography
+### FIPA-ACL Multi-Agent Choreography (All 7 Roles)
 
 ```mermaid
 sequenceDiagram
-    participant Scout as Scout Drone (UAV-01)
-    participant Command as Ground Commander (CMD-01)
-    participant Rescue as Search & Rescue (SAR-01)
-    participant Medical as Medical Unit (MED-01)
-    participant Shelter as Shelter Coord (SHL-01)
+    autonumber
+    box rgba(37, 99, 235, 0.12) Recon & Command
+        participant Scout as UAV-01 Scout
+        participant Command as CMD-01 Command
+    end
+    box rgba(245, 158, 11, 0.12) Hazard Containment
+        participant Fire as FIR-01 Fire
+        participant Logistics as LOG-01 Logistics
+    end
+    box rgba(16, 185, 129, 0.12) Evacuation & Relief
+        participant Rescue as SAR-01 Rescue
+        participant Medical as MED-01 Medical
+        participant Shelter as SHL-01 Shelter
+    end
 
-    Scout->>Command: INFORM · civilian_sighting (group, severity)
-    Command->>Rescue: REQUEST · extract_group
-    Rescue->>Medical: PROPOSE · pickup_offer (extracted)
-    Medical->>Rescue: AGREE · pickup_accepted
-    Medical->>Shelter: QUERY · capacity_check (reachable beds)
-    Shelter->>Medical: INFORM · capacity_reserved (destination)
-    Shelter->>Medical: CONFIRM · admission_confirmed (safe)
+    Scout->>Command: INFORM · fire_sighting & civilian_sighting
+
+    par Corridor Fire Containment & Refill Loop
+        Command->>Fire: REQUEST · suppress_fire (priority corridor)
+        Fire->>Logistics: REQUEST · refill_water (when tank <= 1)
+        Logistics->>Fire: AGREE · refill_accepted (open-road rendezvous)
+        Logistics->>Fire: CONFIRM · water_delivered (+water)
+        Fire->>Command: INFORM · road_reopened (junction cleared)
+    and Civilian Extraction & Shelter Admission
+        Command->>Rescue: REQUEST · extract_group (highest severity)
+        Rescue->>Medical: PROPOSE · pickup_offer (group extracted)
+        Medical->>Rescue: AGREE · pickup_accepted
+        Medical->>Shelter: QUERY · capacity_check (reachable beds)
+        alt Reachable shelter has open capacity
+            Shelter->>Medical: INFORM · capacity_reserved (destination)
+            Shelter->>Medical: CONFIRM · admission_confirmed (evacuated)
+        else Corridor blocked or site full
+            Shelter->>Medical: REFUSE · capacity_denied (rebook route)
+        end
+    end
 ```
 
 ---
@@ -137,6 +186,51 @@ Sentinel AI ships a real JSON-RPC 2.0 MCP server (`server/mcp_server.py`, `proto
   - `check_shelter_capacity(seed, tick)` — Live occupancy, reservations & utilization across all 3 relief sites
 - **4 Read-Only Resources (`resources/read`)**: `sentinel://district/johar-town/summary`, `sentinel://agents/directory`, `sentinel://protocol/fipa-acl`, `sentinel://guardrails/manifest`
 - **3 Structured Prompts (`prompts/get`)**: `incident_briefing`, `guardrail_audit_report`, `reasoning_comparison_prompt`
+
+```mermaid
+flowchart LR
+    subgraph CLIENTS["MCP Clients"]
+        EXT["External AI Agents<br/>Claude · Cursor · Antigravity"]
+        STUDIO["MCP Server Studio UI<br/>/mcp Workbench"]
+    end
+
+    subgraph WIRE["Guarded JSON-RPC 2.0 Transport"]
+        MANIFEST["GET /api/mcp/manifest<br/>Protocol 2025-03-26"]
+        RPC["POST /api/mcp/call<br/>Schema & Bounds Validator"]
+        REJECT["HTTP 422 Rejected<br/>Structured Guardrail Error"]
+    end
+
+    subgraph SERVER["server/mcp_server.py"]
+        TOOLS["5 Executable Tools<br/>CoT · Guardrails · Memory<br/>Dijkstra Route · Shelters"]
+        RES["4 Read-Only Resources<br/>sentinel://district · agents<br/>protocol · guardrails"]
+        PROMPTS["3 Prompt Templates<br/>Briefing · Audit · Benchmark"]
+    end
+
+    WORLD["Python World Engine<br/>Seeded Runs + Weighted Dijkstra"]
+
+    EXT --> MANIFEST
+    EXT --> RPC
+    STUDIO --> MANIFEST
+    STUDIO --> RPC
+    RPC -.->|"Invalid agent, tick, URI"| REJECT
+    RPC -->|"Validated"| TOOLS
+    RPC -->|"Validated"| RES
+    RPC -->|"Validated"| PROMPTS
+    TOOLS --> WORLD
+    RES --> WORLD
+
+    classDef client fill:#1e293b,stroke:#38bdf8,stroke-width:1.5px,color:#f8fafc
+    classDef wire fill:#064e3b,stroke:#10b981,stroke-width:2px,color:#ecfdf5
+    classDef err fill:#7f1d1d,stroke:#ef4444,stroke-width:1.5px,color:#fef2f2
+    classDef cap fill:#1e3a8a,stroke:#60a5fa,stroke-width:1.5px,color:#eff6ff
+    classDef world fill:#312e81,stroke:#a78bfa,stroke-width:1.5px,color:#f5f3ff
+
+    class EXT,STUDIO client
+    class MANIFEST,RPC wire
+    class REJECT err
+    class TOOLS,RES,PROMPTS cap
+    class WORLD world
+```
 
 <details>
 <summary><strong>Example: Call the live MCP server via cURL or connect via <code>mcp.json</code></strong></summary>
@@ -184,22 +278,57 @@ Paired multi-seed runs (`seeds 47–51`, identical Johar Town ignitions and `24`
 ## 🏗️ System Architecture
 
 ```mermaid
-flowchart LR
-    UI["Next.js 16.5 + React 19<br/>Operations · Agent Lab · Messages<br/>ABM Concepts · MCP Studio · Eval"]
-    Three["Three.js WebGL 3D City<br/>+ 60fps Imperative SVG/Canvas"]
-    API["FastAPI + Uvicorn ASGI<br/>REST Sessions + JSON-RPC 2.0 MCP"]
-    Guard["4-Layer Guardrail Gate<br/>Pydantic v2 + HTTP 422"]
-    Graph["LangGraph Tick Scheduler<br/>7 Deterministic Python Agents"]
-    World["Seeded World Engine<br/>Fire-Aware Weighted Dijkstra"]
-    Maps["Johar Town Geospatial Bundle<br/>3,751 Junctions · 15,008 Buildings"]
+flowchart TB
+    subgraph FE["Frontend Workspace · Next.js 16.5 + React 19 + TypeScript 5.9"]
+        OPS["Command Center (/)<br/>2D/3D Map · Mission Director"]
+        LABS["Agent Lab & ABM Concepts<br/>Live CoT · Guardrails · Memory"]
+        FLOW["Message Flow (/messages)<br/>60fps FIPA Packet Network"]
+        MCPUI["MCP Studio (/mcp) & Eval<br/>Workbench · Paired Benchmarks"]
+        THREE["Three.js WebGL 3D Engine<br/>Smoothed Vehicles · Fire Plumes"]
+    end
 
-    UI <-->|"Frames, FIPA Packets, CoT, MCP"| API
-    UI --> Three
-    API --> Guard
-    Guard --> Graph
-    Graph --> World
-    Maps --> World
-    Maps --> Three
+    subgraph API["API & Safety Layer · FastAPI + Uvicorn ASGI"]
+        REST["REST Session & Eval API<br/>/api/sessions · /api/run · /api/evaluate"]
+        MCPSRV["JSON-RPC 2.0 MCP Server<br/>/api/mcp/manifest · /api/mcp/call"]
+        GUARD["4-Layer Guardrail Auditor<br/>Pydantic v2 · 7 Invariants · HTTP 422"]
+    end
+
+    subgraph CORE["Multi-Agent Simulation Core · Python 3.11+"]
+        LG["LangGraph Tick Scheduler<br/>Scout → Command → Fire → Logistics<br/>→ Rescue → Medical → Shelter"]
+        WORLD["Seeded World & 4-Tier Memory<br/>Fire Spread · FIPA Bus · Traces"]
+        ROUTE["Fire-Aware Weighted Dijkstra<br/>ROAD_COSTS · AIR_COSTS · route_cost()"]
+    end
+
+    subgraph GEO["Bundled Geospatial Assets · Johar Town, Lahore"]
+        OSM["OpenStreetMap Road Graph<br/>3,751 Junctions · 5,097 Links"]
+        BLDG["Building Footprints<br/>15,008 OSM + Microsoft ML"]
+    end
+
+    OPS --> THREE
+    OPS <--> REST
+    FLOW <--> REST
+    LABS <--> MCPSRV
+    MCPUI <--> MCPSRV
+    MCPUI <--> REST
+
+    REST --> GUARD
+    MCPSRV --> GUARD
+    GUARD --> LG
+    LG --> WORLD
+    WORLD <--> ROUTE
+    OSM --> WORLD
+    OSM --> THREE
+    BLDG --> THREE
+
+    classDef fe fill:#0f172a,stroke:#38bdf8,stroke-width:1.5px,color:#f8fafc
+    classDef api fill:#064e3b,stroke:#10b981,stroke-width:1.8px,color:#ecfdf5
+    classDef core fill:#1e3a8a,stroke:#60a5fa,stroke-width:1.8px,color:#eff6ff
+    classDef geo fill:#451a03,stroke:#f59e0b,stroke-width:1.5px,color:#fffbeb
+
+    class OPS,LABS,FLOW,MCPUI,THREE fe
+    class REST,MCPSRV,GUARD api
+    class LG,WORLD,ROUTE core
+    class OSM,BLDG geo
 ```
 
 ### Project Structure
