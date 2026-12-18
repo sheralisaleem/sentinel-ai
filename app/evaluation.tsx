@@ -1,6 +1,7 @@
 'use client';
 
-import { Activity, ArrowDownToLine, BarChart3, BookOpen, GitCompareArrows, Network, Play, Route, ScrollText } from 'lucide-react';
+import Link from 'next/link';
+import { Activity, ArrowDownToLine, ArrowRight, BarChart3, BookOpen, GitCompareArrows, Network, Play, Route, ScrollText } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api, coordinate, setupQuery, type Evaluation, type EvaluationMetric } from './model';
 import { PairedReplay } from './paired-replay';
@@ -116,19 +117,48 @@ export function EvaluationView() {
           <SectionTitle icon={BarChart3} action={<label className="select-field"><span className="sr-only">Comparison metric</span><select value={metric} onChange={event => setMetric(event.target.value as EvaluationMetric)}>{measures.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}>Results by seed</SectionTitle>
           <div className="chart-legend"><span><i/>Full roster · {data.rescue_units ?? 1} Rescue · {data.medical_units ?? 1} Medical</span><span><i/>Three-role baseline</span><small>{current.info}</small></div>
           <p className="pair-summary">Across {differences.length} matched seeds, the full roster was higher in {higher}, lower in {differences.length - higher - equal}, and tied in {equal}.</p>
-          <div className="bar-chart" aria-label={`Comparison of ${current.label} by seed`}>{data.rows.map(row => <div className="bar-pair" key={row.seed}><span className="mono muted">{row.seed}</span><div className="bar-pair-track">
-            {(['full', 'baseline'] as const).map(roster => <div key={roster} className={`chart-bar ${roster}`} style={{ '--ratio': `${row[roster][metric] / max * 100}%` } as CSSProperties}><i/><span>{row[roster][metric]}</span></div>)}</div></div>)}</div>
+          <div className="bar-chart" aria-label={`Comparison of ${current.label} by seed`}>{data.rows.map(row => {
+            const delta = row.full[metric] - row.baseline[metric];
+            const tone = !delta || metric === 'messages' ? 'neutral' : (metric === 'exposure' ? delta < 0 : delta > 0) ? 'gain' : 'loss';
+            const deltaText = metric === 'exposure' && row.baseline[metric] > 0
+              ? `${delta > 0 ? '+' : ''}${Math.round((delta / row.baseline[metric]) * 100)}%`
+              : `${delta > 0 ? '+' : ''}${delta}`;
+            return <div className="bar-pair" key={row.seed}><span className="mono muted">{row.seed}</span><div className="bar-pair-track">
+              {(['full', 'baseline'] as const).map(roster => <div key={roster} className={`chart-bar ${roster}`} style={{ '--ratio': `${row[roster][metric] / max * 100}%` } as CSSProperties}><i/><span>{row[roster][metric]}</span></div>)}</div>
+              <span className="bar-pair-delta" data-tone={tone}>{deltaText}</span>
+            </div>;
+          })}</div>
         </section>
         <section className="glass model-card"><SectionTitle icon={GitCompareArrows}>Experiment design</SectionTitle><dl><div><dt>Independent variable</dt><dd>Responder roster</dd></div><div><dt>Matched conditions</dt><dd>District, seed, ignition map, civilian groups</dd></div><div><dt>Safety limit</dt><dd>{data.max_ticks} ticks</dd></div><div><dt>Paired trials</dt><dd>{data.trials}</dd></div><div><dt>Seed range</dt><dd>{data.rows[0].seed} to {data.rows.at(-1)?.seed}</dd></div></dl><p>Runs end independently. Compare cumulative counts alongside each run’s duration. Changes in both staffing and handoff rules contribute to the observed differences. These results describe the simulator.</p></section>
       </div>
     </div>}
     <section className="glass course-panel">
-      <SectionTitle icon={BookOpen}>Agent-based modeling reference</SectionTitle>
+      <SectionTitle icon={BookOpen}>Interactive ABM Course Bridges</SectionTitle>
       <div className="course-grid">
-        <div><Route size={19}/><h3>Environment</h3><p>The Johar Town exercise uses mapped roads, shelters with limited capacity, and stochastic fire. Closures can force detours or disconnect ground routes.</p></div>
-        <div><Activity size={19}/><h3>Scheduling</h3><p>LangGraph advances fire, then executes {catalog?.scheduler.map(role => catalog.roles.find(item => item.id === role)?.short).join(' → ')}. Each tick ends with a recorded snapshot.</p></div>
-        <div><Network size={19}/><h3>Coordination</h3><p>Structured speech acts model dispatch, negotiation, and handoff. Correlation IDs connect requests and replies.</p></div>
-        <div><ScrollText size={19}/><h3>Emergence and measurement</h3><p>Local routing, water deliveries, and shelter reservations combine to affect system-wide evacuation and hazard exposure. Repeat seeded runs to compare outcomes.</p></div>
+        <div>
+          <Route size={19}/>
+          <h3>Environment &amp; Guardrails</h3>
+          <p>Dynamic Johar Town roads, finite shelter beds, and 7 runtime safety invariants.</p>
+          <Link href="/concepts?tab=guardrails" className="course-card-link">Guardrails Lab <ArrowRight size={12} aria-hidden="true"/></Link>
+        </div>
+        <div>
+          <Activity size={19}/>
+          <h3>7-Agent Autonomy Spectrum</h3>
+          <p>Fixed LangGraph schedule: {catalog?.scheduler.map(role => catalog.roles.find(item => item.id === role)?.short).join(' → ')}.</p>
+          <Link href="/concepts?tab=types" className="course-card-link">Agent Types <ArrowRight size={12} aria-hidden="true"/></Link>
+        </div>
+        <div>
+          <Network size={19}/>
+          <h3>FIPA-ACL Coordination</h3>
+          <p>7 typed speech acts with correlation IDs connecting dispatch, negotiation, and handoff.</p>
+          <Link href="/messages" className="course-card-link">Live Message Flow <ArrowRight size={12} aria-hidden="true"/></Link>
+        </div>
+        <div>
+          <ScrollText size={19}/>
+          <h3>Reasoning &amp; Emergence</h3>
+          <p>Compare 6 reasoning paradigms and inspect live Full-vs-Baseline trade-offs.</p>
+          <Link href="/concepts?tab=reasoning" className="course-card-link">Reasoning Lab <ArrowRight size={12} aria-hidden="true"/></Link>
+        </div>
       </div>
     </section>
   </>;

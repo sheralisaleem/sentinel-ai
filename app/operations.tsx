@@ -93,17 +93,7 @@ function UnitDecision({ profile, frame, previous, trace, run, triage, focused, s
     </div>
     {trace ? <>
       <div className="decision-rule-pill"><Sparkles size={13} aria-hidden="true"/><span>{trace.rule}</span></div>
-      <ol
-        aria-label="4-step agent chain of thought"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-          gap: '6px',
-          margin: '8px 0 0',
-          padding: 0,
-          listStyle: 'none',
-        }}
-      >
+      <ol className="decision-cot-grid" aria-label="4-step agent chain of thought">
         {([
           ['1 · Observe', trace.observations[0] ?? `At ${coordinate(agent.pos)} (${agent.status})`],
           [
@@ -119,30 +109,13 @@ function UnitDecision({ profile, frame, previous, trace, run, triage, focused, s
           ['3 · Rule', trace.rule],
           ['4 · Decision', trace.action],
         ] as const).map(([stepLabel, stepDetail]) => (
-          <li
-            key={stepLabel}
-            style={{
-              padding: '6px 8px',
-              borderRadius: 'var(--r-sm)',
-              border: '1px solid var(--border)',
-              background: 'var(--surface)',
-              display: 'grid',
-              gap: '2px',
-              minWidth: 0,
-            }}
-          >
-            <span style={{ fontSize: '10px', fontWeight: 700, color: 'var(--unit-color)', letterSpacing: '0.03em', textTransform: 'uppercase' }}>
-              {stepLabel}
-            </span>
-            <span style={{ fontSize: '11px', color: 'var(--text)', lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-              {stepDetail}
-            </span>
+          <li key={stepLabel} className="decision-cot-step">
+            <span className="decision-cot-label">{stepLabel}</span>
+            <span className="decision-cot-value">{stepDetail}</span>
           </li>
         ))}
       </ol>
       <dl className="decision-steps">
-        {focused && trace.observations.length > 0 && <div><dt>Observed</dt><dd>{trace.observations[0]}</dd></div>}
-        <div><dt>Decision</dt><dd>{trace.action}</dd></div>
         <div><dt>Result</dt><dd>{trace.outcome}</dd></div>
       </dl>
       {!!trace.evidence.length && <div className="decision-evidence" aria-label="Evidence">{trace.evidence.map(id => id.startsWith('MSG-')
@@ -151,7 +124,7 @@ function UnitDecision({ profile, frame, previous, trace, run, triage, focused, s
       <div className="trace-links" style={{ flexWrap: 'wrap', gap: '8px 14px' }}>
         {focused && <Link href={agentLink(profile.role)}>View policy <ArrowUpRight size={13}/></Link>}
         {focused && trace.evidence.filter(id => id.startsWith('MSG-')).slice(0, 1).map(id => <Link key={id} href={packetLink(id, run)}>View exchange <ArrowUpRight size={13}/></Link>)}
-        <Link href="/concepts?tab=cot">Inspect full CoT in ABM Concepts <ArrowRight size={13} aria-hidden="true"/></Link>
+        <Link href={`/concepts?tab=cot&agent=${profile.role}&tick=${Math.min(25, frame.tick)}&seed=${run.seed}`}>Inspect full CoT <ArrowRight size={13} aria-hidden="true"/></Link>
       </div>
       {trace.observations.length > (focused ? 1 : 0) && <details className="decision-more" key={`${profile.id}:${showObservations}`} open={showObservations || undefined}>
         <summary>Observations ({trace.observations.length}) <ChevronDown size={14} aria-hidden="true"/></summary>

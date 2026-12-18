@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   Activity,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -109,6 +110,14 @@ export function Messages() {
         <div className="page-header-copy">
           <h1>Message Flow</h1>
           <p>Watch autonomous Python agents coordinate in real time over FIPA-ACL channels, inspect agent reasoning, and trace causal handoff threads.</p>
+        </div>
+        <div className="page-header-actions">
+          <Link href="/concepts?tab=communication" className="button">
+            FIPA-ACL Guide <ArrowRight size={13} aria-hidden="true" />
+          </Link>
+          <Link href="/agents" className="button">
+            Agent Lab <ArrowRight size={13} aria-hidden="true" />
+          </Link>
         </div>
       </header>
       {error ? (

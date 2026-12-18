@@ -112,56 +112,69 @@ function Overview({ agent, peers, total, initialAction }: { agent: AgentReferenc
       <div><dt>Roster</dt><dd>{agent.baseline ? 'Full and baseline' : 'Full roster'}</dd></div>
       <div><dt>Turn order</dt><dd>Agent {agent.schedule_order} of {total}</dd></div>
     </dl>
-    <section
-      aria-label="ABM course architecture summary"
-      style={{
-        marginTop: '14px',
-        padding: '13px 15px',
-        borderRadius: 'var(--r-md)',
-        border: '1px solid var(--border)',
-        background: 'var(--secondary)',
-        display: 'grid',
-        gap: '10px',
-      }}
-    >
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-        <strong style={{ fontSize: '12.5px', fontFamily: 'var(--display)', color: 'var(--text)' }}>ABM Course Profile</strong>
-        <Link
-          href="/concepts"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 650, color: 'var(--mint)' }}
-        >
-          Explore all 7 ABM Concepts <ArrowRight size={13} aria-hidden="true"/>
-        </Link>
+    <section className="reference-course-ribbon" aria-label="ABM course architecture summary">
+      <div className="reference-course-head">
+        <strong>ABM Course Profile</strong>
+        <div className="reference-course-links">
+          <Link href={`/concepts?tab=cot&agent=${agent.id}`}>
+            Live CoT <ArrowRight size={12} aria-hidden="true"/>
+          </Link>
+          <Link href={`/concepts?tab=memory&agent=${agent.id}`}>
+            Live Memory <ArrowRight size={12} aria-hidden="true"/>
+          </Link>
+          <Link href="/concepts">
+            All 7 Concepts <ArrowRight size={12} aria-hidden="true"/>
+          </Link>
+        </div>
       </div>
-      <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px', margin: 0 }}>
-        <div style={{ padding: '8px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
-          <dt style={{ fontSize: '10.5px', fontWeight: 650, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>ABM Agent Type</dt>
-          <dd style={{ marginTop: '3px', fontSize: '12.5px', fontWeight: 600, color: 'var(--text)' }}>{conceptProfile.abmType}</dd>
+      <dl className="reference-course-grid">
+        <div>
+          <dt>ABM Agent Type</dt>
+          <dd>{conceptProfile.abmType}</dd>
         </div>
-        <div style={{ padding: '8px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
-          <dt style={{ fontSize: '10.5px', fontWeight: 650, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Guardrails</dt>
-          <dd style={{ marginTop: '3px', fontSize: '12.5px', color: 'var(--fog)' }}>{conceptProfile.guardrails}</dd>
+        <div>
+          <dt>Guardrails</dt>
+          <dd>{conceptProfile.guardrails}</dd>
         </div>
-        <div style={{ padding: '8px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
-          <dt style={{ fontSize: '10.5px', fontWeight: 650, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Memory Layers</dt>
-          <dd style={{ marginTop: '3px', fontSize: '12.5px', color: 'var(--fog)' }}>{conceptProfile.memoryLayers}</dd>
+        <div>
+          <dt>Memory Layers</dt>
+          <dd>{conceptProfile.memoryLayers}</dd>
         </div>
       </dl>
     </section>
-    <p className="reference-intro"><strong>Custom fire deployment.</strong> {agent.deployment}</p>
-    <div className="reference-capabilities">
-      <section><h4><Eye size={16} aria-hidden="true"/>Perception</h4><ul>{agent.perceives.map(detail => <li key={detail}>{detail}</li>)}</ul></section>
-      <Actions agent={agent} initialAction={initialAction}/>
-      <section><h4><Cpu size={16} aria-hidden="true"/>State and memory</h4><ul>{agent.memory.map(detail => <li key={detail}>{detail}</li>)}</ul></section>
-    </div>
-    <section className="reference-decision" aria-labelledby="decision-flow-heading">
-      <h4 id="decision-flow-heading"><GitFork size={16} aria-hidden="true"/>Decision flow</h4>
-      <div className="policy-fork">
-        <strong>{question}</strong>
-        <span><b>Yes</b>{yes}</span><span><b>No</b>{no}</span>
+
+    <div className="reference-loop-stage" aria-label="Visual perception to action loop">
+      <section className="reference-loop-col">
+        <h4><Eye size={15} aria-hidden="true"/> 1 · Perception</h4>
+        <ul>{agent.perceives.map(detail => <li key={detail}>{detail}</li>)}</ul>
+      </section>
+      <section className="reference-loop-col is-fork">
+        <h4><GitFork size={15} aria-hidden="true"/> 2 · Core Policy Fork</h4>
+        <div className="policy-fork">
+          <strong>{question}</strong>
+          <span><b>Yes</b>{yes}</span><span><b>No</b>{no}</span>
+        </div>
+      </section>
+      <div className="reference-loop-col">
+        <Actions agent={agent} initialAction={initialAction}/>
       </div>
-      <ol>{agent.decision_flow.map(step => <li key={step.title}><strong>{step.title}</strong><p>{step.description}</p></li>)}</ol>
-    </section>
+    </div>
+
+    <details className="reference-details">
+      <summary>State, memory, custom deployment &amp; full {agent.decision_flow.length}-step decision flow</summary>
+      <div className="reference-details-body">
+        <p className="reference-intro"><strong>Custom fire deployment.</strong> {agent.deployment}</p>
+        <section>
+          <h4><Cpu size={15} aria-hidden="true"/> State and memory</h4>
+          <ul className="reference-state-list">{agent.memory.map(detail => <li key={detail}>{detail}</li>)}</ul>
+        </section>
+        <section className="reference-decision" aria-labelledby="decision-flow-heading">
+          <h4 id="decision-flow-heading"><GitFork size={15} aria-hidden="true"/> Decision flow</h4>
+          <ol>{agent.decision_flow.map(step => <li key={step.title}><strong>{step.title}</strong><p>{step.description}</p></li>)}</ol>
+        </section>
+      </div>
+    </details>
+
     <section className="reference-peers">
       <h4>Works with</h4>
       <ul>{peers.map(peer => <li key={peer.id}><Link href={agentLink(peer.id)} scroll={false}><RoleIcon profile={peer} size={25}/>{peer.name}<ChevronRight size={13} aria-hidden="true"/></Link></li>)}</ul>
@@ -299,7 +312,9 @@ export const Agents = memo(function Agents() {
         <p>Inspect each Python agent’s perception scope, FIPA relationships, example messages, and live executable policy code.</p>
       </div>
       <div className="page-header-actions">
-        <span className="count-pill mono">{directory.agents.length} roles · {directory.relationships.length} protocol links</span>
+        <span className="count-pill mono">{directory.agents.length} roles · {directory.relationships.length} links</span>
+        <Link href="/concepts" className="button">ABM Concepts <ArrowRight size={13} aria-hidden="true"/></Link>
+        <Link href="/messages" className="button">Message Flow <ArrowRight size={13} aria-hidden="true"/></Link>
       </div>
     </header>
     <div className="reference-layout">

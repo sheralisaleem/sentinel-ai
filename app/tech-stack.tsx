@@ -9,6 +9,7 @@ import {
   Database,
   FileCode2,
   Globe2,
+  GraduationCap,
   Layers,
   Map as MapIcon,
   Network,
@@ -76,7 +77,7 @@ const PIPELINE_STAGES: PipelineStage[] = [
     ],
     responsibilities: [
       'Advances fire spread along spatial spread links while tracking blocked junctions (intensity >= 0.68).',
-      'Executes fixed-order agent scheduling with cached BFS shortest-path routing on live open roads.',
+      'Executes fixed-order agent scheduling with fire-aware weighted Dijkstra pathfinding (ROAD_COSTS / AIR_COSTS) on live open roads.',
       'Records full per-tick frames, FIPA messages with correlation_id threading, and explainable decision traces.',
     ],
     contracts: ['World', 'Frame', 'Message', 'Trace', 'DispatchCall'],
@@ -84,24 +85,25 @@ const PIPELINE_STAGES: PipelineStage[] = [
   {
     id: 'api',
     step: 3,
-    title: 'FastAPI Live Session Engine',
-    shortTitle: 'FastAPI Server',
-    subtitle: 'HTTP + Live Tick Sessions',
+    title: 'FastAPI Live Session & MCP Server Engine',
+    shortTitle: 'FastAPI + MCP',
+    subtitle: 'HTTP + JSON-RPC 2.0 MCP',
     icon: Server,
     summary:
-      'Serves catalog metadata, live interactive tick-by-tick simulation sessions, paired Full-vs-Baseline evaluation trials, and live Python source excerpts for the Agent Lab.',
+      'Serves catalog metadata, live tick-by-tick simulation sessions, paired Full-vs-Baseline benchmarks, live Python excerpts, and a real JSON-RPC 2.0 Model Context Protocol (MCP) server protected by runtime guardrails.',
     files: [
       'server/api.py',
+      'server/mcp_server.py',
+      'server/course_concepts.py',
       'server/agent_directory.py',
       'scripts/serve.mjs',
-      'pyproject.toml',
     ],
     responsibilities: [
       'Manages stateful live sessions (/api/sessions, /api/sessions/{id}/tick) with custom fire origins and crew staffing.',
-      'Validates all request/response payloads with Pydantic v2 models over Uvicorn ASGI.',
-      'Proxies backend API routes cleanly alongside Next.js dev/production startup via scripts/serve.mjs.',
+      'Exposes /api/mcp/manifest and /api/mcp/call (5 tools, 4 sentinel:// resources, 3 prompts) with HTTP 422 guardrail enforcement.',
+      'Computes /api/course/reasoning-benchmark and validates all Pydantic v2 payloads over Uvicorn ASGI.',
     ],
-    contracts: ['Catalog', 'LiveStart', 'TickUpdate', 'Evaluation', 'AgentDirectory'],
+    contracts: ['Catalog', 'LiveStart', 'TickUpdate', 'McpManifest', 'McpCallResponse'],
   },
   {
     id: 'client',
@@ -121,7 +123,7 @@ const PIPELINE_STAGES: PipelineStage[] = [
     responsibilities: [
       'Coordinates play/pause, stepping, timeline scrubbing, custom origin placement, and seed/staffing configuration.',
       'Exposes deterministic client-side mission indexing, outcome step tracing, and per-agent belief reconstruction.',
-      'Supports instant route switching across Operations, Agent Lab, Message Flow, Evaluation, and Tech Stack.',
+      'Supports instant route switching across Operations, Agent Lab, Message Flow, Evaluation, ABM Concepts, and Tech Stack.',
     ],
     contracts: ['SimulationProvider', 'MotionWindow', 'Run', 'MissionEvent', 'AgentKnowledge'],
   },
@@ -170,7 +172,7 @@ const STACK_CATEGORIES: StackCategory[] = [
     icon: Box,
     accent: 'var(--role-medical)',
     items: [
-      { name: 'Next.js', version: '16.2', note: 'App Router & client-first interactive workspace' },
+      { name: 'Next.js', version: '16.5', note: 'App Router & client-first interactive workspace' },
       { name: 'React', version: '19.2', note: 'Concurrent UI state & memoized telemetry views' },
       { name: 'TypeScript', version: '5.9', note: 'Strict end-to-end simulation & UI contracts' },
       { name: 'Three.js', version: '0.187.0', note: 'WebGL 3D urban geometry, lighting & orbit view' },
@@ -190,7 +192,7 @@ const STACK_CATEGORIES: StackCategory[] = [
       { name: 'Uvicorn', version: '>=0.34', note: 'High-throughput ASGI server for local & demo runs' },
       { name: 'LangGraph', version: '>=1', note: 'Structured agent orchestration runtime dependency' },
       { name: 'Pydantic v2', version: 'v2', note: 'Strict Message, Payload & Trace schema serialization' },
-      { name: 'BFS Road-Graph Routing', version: 'Cached', note: 'Live obstacle-aware pathfinding & fire containment AI' },
+      { name: 'Fire-Aware Weighted Dijkstra', version: 'World.path', note: 'Live obstacle- and fire-cost-aware road/air routing & containment AI' },
     ],
   },
   {
@@ -211,10 +213,12 @@ const STACK_CATEGORIES: StackCategory[] = [
     icon: ShieldCheck,
     accent: 'var(--role-shelter)',
     items: [
+      { name: 'Model Context Protocol (MCP)', version: '2025-03-26', note: '5 executable tools, 4 sentinel:// resources & 3 prompts over JSON-RPC 2.0' },
+      { name: '4-Layer Safety Guardrails', version: '7 invariants', note: 'Input, policy, protocol & termination checks with HTTP 422 enforcement' },
       { name: 'FIPA-ACL Messaging', version: '7 acts', note: 'Typed performatives with correlation_id thread tracing' },
       { name: 'Full vs Baseline Eval', version: 'Seeded', note: 'Paired policy comparison across deterministic random seeds' },
-      { name: 'Explainable Traces', version: 'Per-tick', note: 'Observations, rule, decision, outcome & message evidence' },
-      { name: 'Python unittest + TestClient', version: 'Automated', note: 'FastAPI & simulation regression suite in server/tests/' },
+      { name: 'Explainable Traces', version: 'Per-tick', note: '6-stage CoT, observations, rule, decision & message evidence' },
+      { name: 'Python unittest + TestClient', version: '19 tests', note: 'FastAPI, MCP, guardrail & simulation regression suite in server/tests/' },
     ],
   },
 ];
@@ -310,11 +314,14 @@ const HERO_METRICS = [
   { value: '15,008', label: 'Building Footprints', detail: '540 OSM + 14,468 ML detected' },
   { value: '3,751', label: 'Road Junctions', detail: '5,097 navigable Johar Town links' },
   { value: '7', label: 'FIPA Performatives', detail: 'Threaded multi-agent speech acts' },
+  { value: '5 · 7', label: 'MCP Tools & Guardrails', detail: 'JSON-RPC 2.0 + 422 invariant checks' },
 ];
 
 export function TechStack() {
   const [selectedStageId, setSelectedStageId] = useState<string>(PIPELINE_STAGES[0].id);
+  const [selectedAgentRole, setSelectedAgentRole] = useState<Role>(AGENT_MATRIX[0].role);
   const activeStage = PIPELINE_STAGES.find((stage) => stage.id === selectedStageId) ?? PIPELINE_STAGES[0];
+  const activeAgent = AGENT_MATRIX.find((a) => a.role === selectedAgentRole) ?? AGENT_MATRIX[0];
   const ActiveIcon = activeStage.icon;
 
   return (
@@ -328,9 +335,7 @@ export function TechStack() {
             </span>
             <h1 id="tech-hero-title">Sentinel AI Technical Blueprint</h1>
             <p className="tech-lead">
-              A hybrid <strong>Python Multi-Agent Simulation Engine</strong> paired with a{' '}
-              <strong>Next.js 16 + Three.js Real-Time Spatial Client</strong> — built on real
-              Johar Town, Lahore geospatial data with explainable FIPA-ACL agent coordination.
+              <strong>Python ABM + MCP Server</strong> paired with a <strong>Next.js 16.5 + Three.js</strong> spatial command client over real Johar Town map data.
             </p>
           </div>
           <div className="tech-hero-actions">
@@ -339,6 +344,9 @@ export function TechStack() {
             </Link>
             <Link href="/agents" className="button">
               <Code2 size={15} aria-hidden="true" /> Agent Lab
+            </Link>
+            <Link href="/concepts" className="button">
+              <GraduationCap size={15} aria-hidden="true" /> ABM Concepts
             </Link>
             <Link href="/messages" className="button">
               <Radio size={15} aria-hidden="true" /> Message Flow
@@ -496,9 +504,9 @@ export function TechStack() {
                   </span>
                   <h3>{category.title}</h3>
                 </header>
-                <ul className="tech-stack-list">
+                <ul className="tech-bento-list">
                   {category.items.map((item) => (
-                    <li key={item.name}>
+                    <li key={item.name} className="tech-bento-chip" title={item.note}>
                       <div className="tech-stack-row">
                         <strong>{item.name}</strong>
                         <span className="tech-version-pill mono">{item.version}</span>
@@ -513,16 +521,15 @@ export function TechStack() {
         </div>
       </section>
 
-      {/* 7-Agent Python Architecture Matrix */}
+      {/* Interactive 7-Agent Tick Scheduler Conveyor */}
       <section className="tech-section" aria-labelledby="agents-matrix-heading">
         <header className="tech-section-head">
           <div>
             <h2 id="agents-matrix-heading">
-              <Radio size={18} aria-hidden="true" /> 7-Agent Python Architecture Matrix
+              <Radio size={18} aria-hidden="true" /> Deterministic 7-Agent Tick Scheduler
             </h2>
             <p className="muted">
-              Ordered by deterministic tick execution schedule (<code className="mono">ACTIVE</code> in{' '}
-              <code className="mono">server/world.py</code>). Click any role to inspect its live Python source.
+              Click any agent in the fixed execution conveyor (<code className="mono">ACTIVE</code> in <code className="mono">server/world.py</code>) to inspect its module &amp; jump to live CoT.
             </p>
           </div>
           <Link href="/messages" className="button">
@@ -530,42 +537,66 @@ export function TechStack() {
           </Link>
         </header>
 
-        <div className="tech-agent-grid">
-          {AGENT_MATRIX.map((agent) => (
-            <article
-              key={agent.role}
-              className="tech-agent-card glass"
-              style={{ '--agent-accent': `var(--role-${agent.role})` } as CSSProperties}
-            >
-              <div className="tech-agent-head">
-                <RoleIcon profile={{ id: agent.role }} size={34} />
-                <div className="tech-agent-ident">
-                  <div className="tech-agent-title-row">
-                    <strong>{agent.name}</strong>
-                    <span className="tech-order-pill mono">#{agent.order}</span>
-                  </div>
-                  <span className="tech-agent-meta mono">
-                    {agent.code} · {agent.paradigm}
-                  </span>
-                </div>
+        <div className="tech-conveyor" role="tablist" aria-label="Agent tick execution order">
+          {AGENT_MATRIX.map((agent, index) => {
+            const isSelected = agent.role === activeAgent.role;
+            return (
+              <div key={agent.role} className="tech-conveyor-item">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  className="tech-conveyor-node"
+                  style={{ '--agent-accent': `var(--role-${agent.role})` } as CSSProperties}
+                  onClick={() => setSelectedAgentRole(agent.role)}
+                >
+                  <span className="tech-order-pill mono">#{agent.order}</span>
+                  <RoleIcon profile={{ id: agent.role }} size={28} />
+                  <strong>{agent.name.split(' ')[0]}</strong>
+                  <small className="mono">{agent.code}</small>
+                </button>
+                {index < AGENT_MATRIX.length - 1 && (
+                  <ArrowRight className="tech-conveyor-arrow" size={14} aria-hidden="true" />
+                )}
               </div>
-
-              <p className="tech-agent-summary">{agent.summary}</p>
-
-              <footer className="tech-agent-foot">
-                <code className="tech-agent-file mono">{agent.file}</code>
-                <div className="tech-agent-links">
-                  <Link href={agentLink(agent.role, 'implementation')} className="tech-agent-link">
-                    Python <ArrowUpRight size={12} aria-hidden="true" />
-                  </Link>
-                  <Link href="/messages" className="tech-agent-link">
-                    Comms
-                  </Link>
-                </div>
-              </footer>
-            </article>
-          ))}
+            );
+          })}
         </div>
+
+        <article
+          className="tech-agent-focus glass"
+          role="tabpanel"
+          aria-label={activeAgent.name}
+          style={{ '--agent-accent': `var(--role-${activeAgent.role})` } as CSSProperties}
+        >
+          <div className="tech-agent-focus-left">
+            <RoleIcon profile={{ id: activeAgent.role }} size={42} />
+            <div>
+              <div className="tech-agent-title-row">
+                <h3>{activeAgent.name}</h3>
+                <span className="tech-order-pill mono">Turn #{activeAgent.order} / 7</span>
+                <span className="tech-version-pill mono">{activeAgent.code}</span>
+              </div>
+              <span className="tech-agent-meta">{activeAgent.paradigm}</span>
+              <p className="tech-agent-summary" style={{ marginTop: 6 }}>{activeAgent.summary}</p>
+            </div>
+          </div>
+
+          <div className="tech-agent-focus-right">
+            <code className="tech-file-chip mono">{activeAgent.file}</code>
+            <div className="tech-agent-links">
+              <Link href={agentLink(activeAgent.role, 'implementation')} className="button">
+                Python <ArrowUpRight size={13} aria-hidden="true" />
+              </Link>
+              <Link href={`/concepts?tab=cot&agent=${activeAgent.role}`} className="button primary">
+                Live CoT <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+              <Link href="/messages" className="button">
+                Comms
+              </Link>
+            </div>
+          </div>
+        </article>
       </section>
     </div>
   );

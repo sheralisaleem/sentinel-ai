@@ -229,13 +229,13 @@ export const REASONING_METHODS: ReasoningMethodItem[] = [
   },
   {
     id: 'graph-search',
-    method: 'Planning / Graph Search (BFS)',
+    method: 'Planning / Weighted Dijkstra',
     category: 'Classical Planning',
     determinism: 'Deterministic',
     latency: '0.2–2 ms / tick',
-    strengths: 'Guarantees shortest open path on 3,751-junction road graph with dynamic closures.',
-    tradeoffs: 'Recomputes when roads block or reopen; mitigated by per-tick BFS frontier caching.',
-    sentinelUsage: 'World.path() powers ground navigation, airborne Scout links, and MCP query_shortest_route.',
+    strengths: 'Guarantees lowest-cost open path on 3,751-junction road graph with dynamic fire closures.',
+    tradeoffs: 'Recomputes when roads block or reopen; mitigated by resumable fire-aware Dijkstra caching.',
+    sentinelUsage: 'World.path() & route_cost() power ground navigation, Scout air links, and MCP query_shortest_route.',
   },
   {
     id: 'llm-cot',

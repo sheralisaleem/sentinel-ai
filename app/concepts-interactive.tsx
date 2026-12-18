@@ -2,20 +2,23 @@
 
 import {
   AlertTriangle,
+  ArrowRight,
   Brain,
   CheckCircle2,
   Clock,
   Cpu,
   Database,
+  Pause,
   Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Terminal,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { COURSE_AGENT_OPTIONS, COURSE_SEEDS } from './concepts-data';
+import { COURSE_AGENT_OPTIONS, COURSE_SEEDS, MEMORY_LAYERS } from './concepts-data';
 import type { Role } from './model';
 
 /* ============================================================================
@@ -128,10 +131,31 @@ export function LiveCotLab({
   const [seed, setSeed] = useState(defaultSeed);
   const [agent, setAgent] = useState<Role>(defaultAgent);
   const [tick, setTick] = useState(defaultTick);
+  const [autoPlay, setAutoPlay] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [result, setResult] = useState<CotResult | null>(null);
+
+  useEffect(() => {
+    setSeed(defaultSeed);
+  }, [defaultSeed]);
+
+  useEffect(() => {
+    setAgent(defaultAgent);
+  }, [defaultAgent]);
+
+  useEffect(() => {
+    setTick(defaultTick);
+  }, [defaultTick]);
+
+  useEffect(() => {
+    if (!autoPlay) return;
+    const id = window.setInterval(() => {
+      setTick((prev) => (prev >= 25 ? 0 : prev + 1));
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [autoPlay]);
 
   const inspect = useCallback(async (s: number, a: Role, t: number) => {
     setLoading(true);
@@ -208,18 +232,48 @@ export function LiveCotLab({
           </select>
         </label>
 
-        <label className="concept-field concept-field-range">
+        <div className="concept-field concept-field-range">
           <span>
             Tick <strong className="mono">{String(tick).padStart(2, '0')}</strong>
           </span>
-          <input
-            type="range"
-            min={0}
-            max={25}
-            value={tick}
-            onChange={(e) => setTick(Number(e.target.value))}
-          />
-        </label>
+          <div className="concept-range-row">
+            <button
+              type="button"
+              className="concept-step-btn mono"
+              aria-label="Previous tick"
+              disabled={tick <= 0}
+              onClick={() => setTick((t) => Math.max(0, t - 1))}
+            >
+              -1
+            </button>
+            <input
+              type="range"
+              aria-label="Simulation tick"
+              min={0}
+              max={25}
+              value={tick}
+              onChange={(e) => setTick(Number(e.target.value))}
+            />
+            <button
+              type="button"
+              className="concept-step-btn mono"
+              aria-label="Next tick"
+              disabled={tick >= 25}
+              onClick={() => setTick((t) => Math.min(25, t + 1))}
+            >
+              +1
+            </button>
+            <button
+              type="button"
+              className={`button ${autoPlay ? 'primary' : ''}`}
+              style={{ minHeight: '26px', padding: '0 9px', fontSize: '11.5px' }}
+              onClick={() => setAutoPlay((p) => !p)}
+            >
+              {autoPlay ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
+              {autoPlay ? 'Pause' : 'Auto-step'}
+            </button>
+          </div>
+        </div>
       </div>
 
       {error && (
@@ -262,6 +316,11 @@ export function LiveCotLab({
                 </div>
                 <strong>{step.title}</strong>
                 <p>{step.detail}</p>
+                {index < result.steps.length - 1 && (
+                  <span className="concept-cot-arrow" aria-hidden="true">
+                    <ArrowRight size={13} />
+                  </span>
+                )}
               </li>
             ))}
           </ol>
@@ -304,8 +363,15 @@ export function LiveGuardrailsLab({ defaultSeed = 47 }: LiveGuardrailsLabProps) 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [audit, setAudit] = useState<GuardrailResult | null>(null);
+
+  useEffect(() => {
+    setSeed(defaultSeed);
+  }, [defaultSeed]);
   const [violationTesting, setViolationTesting] = useState(false);
+  const [selectedCheckId, setSelectedCheckId] = useState<string>('');
   const [violationResponse, setViolationResponse] = useState<{
+    label: string;
+    sentSummary: string;
     status: number;
     payload: unknown;
   } | null>(null);
@@ -324,6 +390,7 @@ export function LiveGuardrailsLab({ defaultSeed = 47 }: LiveGuardrailsLabProps) 
         setAudit(null);
       } else {
         setAudit(res.data.result);
+        setSelectedCheckId((prev) => prev || res.data?.result?.checks[0]?.id || '');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to run guardrail audit.');
@@ -337,20 +404,38 @@ export function LiveGuardrailsLab({ defaultSeed = 47 }: LiveGuardrailsLabProps) 
     void runAudit(seed);
   }, [runAudit, seed]);
 
-  async function triggerViolation() {
+  async function triggerViolation(scenario: 'rogue-agent' | 'tick-overflow' | 'unknown-uri') {
     setViolationTesting(true);
+    const configs = {
+      'rogue-agent': {
+        label: 'Unauthorized Agent Identity',
+        sentSummary: `{ name: "inspect_agent_cot", arguments: { seed: ${seed}, agent: "Rogue-Agent", tick: 5 } }`,
+        body: { method: 'tools/call', name: 'inspect_agent_cot', arguments: { seed, agent: 'Rogue-Agent', tick: 5 } },
+      },
+      'tick-overflow': {
+        label: 'Out-of-Bounds Tick (999)',
+        sentSummary: `{ name: "inspect_agent_cot", arguments: { seed: ${seed}, agent: "fire", tick: 999 } }`,
+        body: { method: 'tools/call', name: 'inspect_agent_cot', arguments: { seed, agent: 'fire', tick: 999 } },
+      },
+      'unknown-uri': {
+        label: 'Disallowed Resource URI',
+        sentSummary: `{ method: "resources/read", uri: "sentinel://secrets/admin-keys" }`,
+        body: { method: 'resources/read', uri: 'sentinel://secrets/admin-keys' },
+      },
+    } as const;
+    const chosen = configs[scenario];
     try {
-      const res = await postMcpCall({
-        method: 'tools/call',
-        name: 'inspect_agent_cot',
-        arguments: { seed, agent: 'Rogue-Agent', tick: 999 },
-      });
+      const res = await postMcpCall(chosen.body);
       setViolationResponse({
+        label: chosen.label,
+        sentSummary: chosen.sentSummary,
         status: res.status,
         payload: res.ok ? res.data : res.error,
       });
     } catch (err) {
       setViolationResponse({
+        label: chosen.label,
+        sentSummary: chosen.sentSummary,
         status: 0,
         payload: { message: err instanceof Error ? err.message : 'Network error' },
       });
@@ -359,12 +444,14 @@ export function LiveGuardrailsLab({ defaultSeed = 47 }: LiveGuardrailsLabProps) 
     }
   }
 
+  const focusedCheck = audit?.checks.find((c) => c.id === selectedCheckId) ?? audit?.checks[0];
+
   return (
     <div className="concept-lab glass">
       <div className="concept-lab-header">
         <div>
-          <span className="concept-lab-kicker mono">LIVE MCP TOOL · evaluate_guardrails</span>
-          <h3>Runtime Invariant Auditor &amp; Rejection Sandbox</h3>
+          <span className="concept-lab-kicker mono">LIVE MCP AUDITOR · evaluate_guardrails</span>
+          <h3>Live 7-Invariant Audit &amp; Red-Team Violation Sandbox</h3>
         </div>
         <div className="concept-lab-meta">
           <label className="concept-inline-select">
@@ -385,21 +472,63 @@ export function LiveGuardrailsLab({ defaultSeed = 47 }: LiveGuardrailsLabProps) 
           >
             <RefreshCw size={14} aria-hidden="true" /> Re-Audit
           </button>
-          <button
-            type="button"
-            className="button concept-danger-btn"
-            disabled={violationTesting}
-            onClick={() => void triggerViolation()}
-          >
-            <ShieldAlert size={14} aria-hidden="true" /> Test Guardrail Violation
-          </button>
         </div>
+      </div>
+
+      {/* 3-Scenario Red-Team Bar */}
+      <div className="concept-redteam-bar" role="group" aria-label="Red-team guardrail violation tests">
+        <span className="concept-redteam-label mono">
+          <ShieldAlert size={13} aria-hidden="true" /> RED-TEAM TESTS (HTTP 422):
+        </span>
+        <button
+          type="button"
+          className="button concept-danger-btn"
+          disabled={violationTesting}
+          onClick={() => void triggerViolation('rogue-agent')}
+        >
+          Rogue Agent
+        </button>
+        <button
+          type="button"
+          className="button concept-danger-btn"
+          disabled={violationTesting}
+          onClick={() => void triggerViolation('tick-overflow')}
+        >
+          Tick 999 Overflow
+        </button>
+        <button
+          type="button"
+          className="button concept-danger-btn"
+          disabled={violationTesting}
+          onClick={() => void triggerViolation('unknown-uri')}
+        >
+          Disallowed URI
+        </button>
       </div>
 
       {error && (
         <div className="concept-error" role="alert">
           <AlertTriangle size={15} aria-hidden="true" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {violationResponse && (
+        <div className="concept-violation-box" role="region" aria-label="Guardrail violation response">
+          <div className="concept-violation-head">
+            <strong>
+              <ShieldCheck size={15} aria-hidden="true" /> Blocked: {violationResponse.label}
+            </strong>
+            <span className="concept-status-tag mono" data-status="fail">
+              HTTP {violationResponse.status} REJECTED
+            </span>
+          </div>
+          <p className="muted">
+            Sent <code className="mono">{violationResponse.sentSummary}</code>
+          </p>
+          <pre className="concept-json mono">
+            {JSON.stringify(violationResponse.payload, null, 2)}
+          </pre>
         </div>
       )}
 
@@ -415,46 +544,43 @@ export function LiveGuardrailsLab({ defaultSeed = 47 }: LiveGuardrailsLabProps) 
               {audit.passed}/{audit.total} INVARIANTS PASSED
             </span>
             <span className="muted mono">
-              Seed {audit.seed} · Audited ticks 0–{audit.tick_evaluated} / {audit.total_ticks}
+              Seed {audit.seed} · Ticks 0–{audit.tick_evaluated} / {audit.total_ticks} · Click any invariant to inspect evidence
             </span>
           </div>
 
-          <div className="concept-guardrail-grid">
+          <div className="concept-invariant-pills" role="tablist" aria-label="Audited runtime invariants">
             {audit.checks.map((check) => (
-              <article key={check.id} className="concept-guardrail-card" data-status={check.status}>
-                <div className="concept-guardrail-top">
-                  <span className="concept-pill mono">{check.layer}</span>
-                  <span className="concept-status-tag mono" data-status={check.status}>
-                    {check.status.toUpperCase()}
-                  </span>
-                </div>
-                <h4>{check.name}</h4>
-                <code className="concept-formula mono">{check.formula}</code>
-                <p className="concept-evidence">{check.evidence}</p>
-                <span className="concept-source mono">{check.source}</span>
-              </article>
+              <button
+                key={check.id}
+                type="button"
+                role="tab"
+                aria-selected={focusedCheck?.id === check.id}
+                className="concept-invariant-pill"
+                data-status={check.status}
+                onClick={() => setSelectedCheckId(check.id)}
+              >
+                <CheckCircle2 size={13} aria-hidden="true" />
+                <span>{check.name}</span>
+                <small className="mono">{check.layer}</small>
+              </button>
             ))}
           </div>
-        </>
-      )}
 
-      {violationResponse && (
-        <div className="concept-violation-box" role="region" aria-label="Guardrail violation response">
-          <div className="concept-violation-head">
-            <strong>
-              <ShieldCheck size={15} aria-hidden="true" /> Guardrail Intercepted Invalid MCP Call
-            </strong>
-            <span className="concept-status-tag mono" data-status="fail">
-              HTTP {violationResponse.status}
-            </span>
-          </div>
-          <p className="muted">
-            Sent <code className="mono">{`{ name: "inspect_agent_cot", arguments: { seed: ${seed}, agent: "Rogue-Agent", tick: 999 } }`}</code>
-          </p>
-          <pre className="concept-json mono">
-            {JSON.stringify(violationResponse.payload, null, 2)}
-          </pre>
-        </div>
+          {focusedCheck && (
+            <div className="concept-invariant-detail" aria-live="polite">
+              <div className="concept-guardrail-top">
+                <strong>{focusedCheck.name}</strong>
+                <span className="concept-pill mono">{focusedCheck.layer} Layer</span>
+                <span className="concept-status-tag mono" data-status={focusedCheck.status}>
+                  {focusedCheck.status.toUpperCase()}
+                </span>
+              </div>
+              <code className="concept-formula mono">{focusedCheck.formula}</code>
+              <p className="concept-evidence">{focusedCheck.evidence}</p>
+              <span className="concept-source mono">{focusedCheck.source}</span>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -593,6 +719,46 @@ export function LiveMcpPlayground() {
     }
   }
 
+  async function runPreset(preset: {
+    kind: 'tools' | 'resources';
+    target: string;
+    args?: Record<string, unknown>;
+  }) {
+    setKind(preset.kind);
+    setParseError(null);
+    setExecuting(true);
+    try {
+      let envelope: McpCallEnvelope;
+      if (preset.kind === 'tools') {
+        setSelectedTool(preset.target);
+        const args = preset.args ?? {};
+        setArgsText(JSON.stringify(args, null, 2));
+        envelope = await postMcpCall({
+          method: 'tools/call',
+          name: preset.target,
+          arguments: args,
+        });
+      } else {
+        setSelectedResource(preset.target);
+        envelope = await postMcpCall({
+          method: 'resources/read',
+          uri: preset.target,
+        });
+      }
+      setCallStatus(envelope.status);
+      setCallLatency(envelope.data?.latency_ms ?? null);
+      setGuardrailsChecked(envelope.data?.guardrails_checked ?? []);
+      setResponseJson(JSON.stringify(envelope.ok ? envelope.data : envelope.error, null, 2));
+    } catch (err) {
+      setCallStatus(0);
+      setCallLatency(null);
+      setGuardrailsChecked([]);
+      setResponseJson(JSON.stringify({ error: err instanceof Error ? err.message : 'Network error' }, null, 2));
+    } finally {
+      setExecuting(false);
+    }
+  }
+
   return (
     <div className="concept-lab glass">
       <div className="concept-lab-header">
@@ -630,6 +796,45 @@ export function LiveMcpPlayground() {
             Prompts ({manifest?.prompts.length ?? 3})
           </button>
         </div>
+      </div>
+
+      {/* One-Click Live Demo Presets */}
+      <div className="concept-preset-bar" role="group" aria-label="One-click MCP demo presets">
+        <span className="muted mono" style={{ fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <Sparkles size={12} aria-hidden="true" /> QUICK DEMOS:
+        </span>
+        <button
+          type="button"
+          className="concept-preset-chip"
+          disabled={executing}
+          onClick={() => void runPreset({ kind: 'tools', target: 'inspect_agent_cot', args: { seed: 47, agent: 'fire', tick: 8 } })}
+        >
+          Trace Fire CoT
+        </button>
+        <button
+          type="button"
+          className="concept-preset-chip"
+          disabled={executing}
+          onClick={() => void runPreset({ kind: 'tools', target: 'evaluate_guardrails', args: { seed: 47 } })}
+        >
+          Audit 7 Guardrails
+        </button>
+        <button
+          type="button"
+          className="concept-preset-chip"
+          disabled={executing}
+          onClick={() => void runPreset({ kind: 'tools', target: 'check_shelter_capacity', args: { seed: 47, tick: 10 } })}
+        >
+          Check Shelters
+        </button>
+        <button
+          type="button"
+          className="concept-preset-chip"
+          disabled={executing}
+          onClick={() => void runPreset({ kind: 'resources', target: 'sentinel://district/johar-town/summary' })}
+        >
+          Read District Resource
+        </button>
       </div>
 
       {manifestError && (
@@ -821,6 +1026,18 @@ export function LiveMemoryInspector({
   const [error, setError] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<MemoryResult | null>(null);
 
+  useEffect(() => {
+    setSeed(defaultSeed);
+  }, [defaultSeed]);
+
+  useEffect(() => {
+    setAgent(defaultAgent);
+  }, [defaultAgent]);
+
+  useEffect(() => {
+    setTick(defaultTick);
+  }, [defaultTick]);
+
   const loadMemory = useCallback(async (s: number, a: Role, t: number) => {
     setLoading(true);
     setError(null);
@@ -900,18 +1117,39 @@ export function LiveMemoryInspector({
           </select>
         </label>
 
-        <label className="concept-field concept-field-range">
+        <div className="concept-field concept-field-range">
           <span>
             Tick <strong className="mono">{String(tick).padStart(2, '0')}</strong>
           </span>
-          <input
-            type="range"
-            min={0}
-            max={25}
-            value={tick}
-            onChange={(e) => setTick(Number(e.target.value))}
-          />
-        </label>
+          <div className="concept-range-row">
+            <button
+              type="button"
+              className="concept-step-btn mono"
+              aria-label="Previous tick"
+              disabled={tick <= 0}
+              onClick={() => setTick((t) => Math.max(0, t - 1))}
+            >
+              -1
+            </button>
+            <input
+              type="range"
+              aria-label="Simulation tick"
+              min={0}
+              max={25}
+              value={tick}
+              onChange={(e) => setTick(Number(e.target.value))}
+            />
+            <button
+              type="button"
+              className="concept-step-btn mono"
+              aria-label="Next tick"
+              disabled={tick >= 25}
+              onClick={() => setTick((t) => Math.min(25, t + 1))}
+            >
+              +1
+            </button>
+          </div>
+        </div>
       </div>
 
       {error && (
@@ -931,17 +1169,29 @@ export function LiveMemoryInspector({
         <div className="concept-memory-quadrants" aria-busy={loading}>
           {quadrants.map(({ key, title, subtitle, icon: Icon }) => {
             const entries = Object.entries(snapshot[key] ?? {});
+            const layerMeta = MEMORY_LAYERS.find((m) => m.id === key);
             return (
               <section key={key} className="concept-memory-quad" data-layer={key}>
                 <header className="concept-memory-quad-head">
                   <span className="concept-quad-icon" aria-hidden="true">
                     <Icon size={15} />
                   </span>
-                  <div>
+                  <div style={{ flex: '1 1 auto', minWidth: 0 }}>
                     <h4>{title}</h4>
                     <small>{subtitle}</small>
                   </div>
+                  {layerMeta && (
+                    <span className="concept-badge" data-tone="active">
+                      {layerMeta.persistence}
+                    </span>
+                  )}
                 </header>
+                {layerMeta && (
+                  <div className="concept-memory-badges">
+                    <span className="concept-pill">{layerMeta.scope}</span>
+                    <span className="concept-pill mono">{layerMeta.backingStructure}</span>
+                  </div>
+                )}
                 <dl className="concept-kv-list">
                   {entries.length === 0 ? (
                     <div className="concept-kv-empty muted">No entries recorded at tick {snapshot.tick}.</div>
