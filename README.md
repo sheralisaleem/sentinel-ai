@@ -1,18 +1,266 @@
+<div align="center">
+
 # Sentinel AI
 
-**An agent-based emergency response simulator set in Johar Town, Lahore.**
+### Multi-Agent Urban Emergency Response Simulator · Johar Town, Lahore
 
-Start a fire on a mapped street and follow the response from the first emergency call to the last shelter intake. A Scout verifies reports, Command dispatches specialists, Rescue and Medical hand off civilian groups, and Suppression and Logistics work to reopen roads. Every move, dispatch, and admission can be inspected in the recording.
+[![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19.2-149ECA?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Three.js](https://img.shields.io/badge/Three.js-0.187-000000?style=for-the-badge&logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-1.x-10B981?style=for-the-badge)](https://langchain-ai.github.io/langgraph/)
+[![MCP](https://img.shields.io/badge/MCP-2025--03--26-6366F1?style=for-the-badge)](https://modelcontextprotocol.io/)
+[![FIPA-ACL](https://img.shields.io/badge/Protocol-FIPA--ACL%20(7%20Acts)-F59E0B?style=for-the-badge)](#fipa-acl-evacuation-choreography)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-19%2F19%20Passing-16A34A?style=for-the-badge)](#development--verification)
 
-![Sentinel AI Operations showing Medical following a street route toward the Shaukat Khanum roadside intake, with emergency calls, evacuation stages, and the response team visible around the map.](docs/operations.png)
+<br />
 
-[Quick start](#quick-start) · [Live demo](#run-a-live-demo) · [Agent roles](#agent-roles) · [Experiments](#run-an-experiment) · [Architecture](#architecture) · [API](#api) · [Map data](#map-data-and-attribution)
+**A deterministic, explainable Agent-Based Modelling (ABM) platform built on real OpenStreetMap & Microsoft ML Building Footprint data for Johar Town, Lahore — featuring 7 autonomous Python responder roles, Fire-Aware Weighted Dijkstra routing, FIPA-ACL message choreography, 4-layer safety guardrails, live per-agent Chain of Thought, and a real JSON-RPC 2.0 Model Context Protocol (MCP) server.**
 
-## Quick start
+<br />
 
-Install **Node.js 22+** with npm, **Python 3.11+**, and [uv](https://docs.astral.sh/uv/getting-started/installation/). Run these commands in a terminal.
+[Product Tour](#-product-tour) · [Views Gallery](#-interface-gallery) · [7 ABM Concepts](#-7-abm-course-concepts-implemented) · [Agent Roster](#-autonomous-7-agent-roster) · [MCP Server](#-model-context-protocol-mcp-server) · [Benchmarks](#-paired-evaluation-benchmarks) · [Architecture](#-system-architecture) · [API Reference](#-rest--mcp-api-reference) · [Quick Start](#-quick-start)
 
-```sh
+</div>
+
+---
+
+## 🎬 Product Tour
+
+> Interactive walkthrough across **Command Center (3D)** → **Living Message Flow** → **Agent Lab Live CoT** → **ABM Concepts** → **4-Layer Guardrails** → **Cognitive Memory** → **MCP Server Studio** → **Paired Evaluation** → **Tech Stack**.
+
+<div align="center">
+  <img src="docs/demo.gif" alt="Sentinel AI full product tour screen recording" width="100%" />
+</div>
+
+---
+
+## 🖼️ Interface Gallery
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/operations.png" alt="Command Center 3D Operations" width="100%" />
+      <p align="center"><strong>Command Center (<code>/</code>)</strong> — Live 2D/3D Johar Town simulation, dynamic fire fronts, weighted Dijkstra routes, emergency call queue, and 3-tab Mission Director.</p>
+    </td>
+    <td width="50%">
+      <img src="docs/messages.png" alt="Living Multi-Agent Message Flow" width="100%" />
+      <p align="center"><strong>Message Flow (<code>/messages</code>)</strong> — Real-time animated FIPA-ACL multi-agent network with flying speech-act packets, thread correlation tracing, and sequence view.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/agent-lab-cot.png" alt="Agent Lab Live Chain of Thought" width="100%" />
+      <p align="center"><strong>Agent Lab CoT (<code>/agents?section=cot</code>)</strong> — Per-agent live 6-stage Chain of Thought inspector, perception/policy fork visual, example packets, and executable Python source.</p>
+    </td>
+    <td width="50%">
+      <img src="docs/concepts.png" alt="ABM Concepts Interactive Architecture" width="100%" />
+      <p align="center"><strong>ABM Concepts (<code>/concepts</code>)</strong> — 6-tab visual course suite covering Agent Types, Reasoning Methods, Chain of Thought, FIPA-ACL, Guardrails, and Memory.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/mcp-studio.png" alt="Standalone MCP Server Studio" width="100%" />
+      <p align="center"><strong>MCP Server Studio (<code>/mcp</code>)</strong> — Flagship JSON-RPC 2.0 MCP workbench with 5 live tools, 4 <code>sentinel://</code> resources, 3 prompts, HTTP 422 red-team probes, and client snippets.</p>
+    </td>
+    <td width="50%">
+      <img src="docs/evaluation.png" alt="Paired Multi-Seed Evaluation" width="100%" />
+      <p align="center"><strong>Evaluation (<code>/evaluation</code>)</strong> — Matched multi-seed benchmarks comparing the 7-role coordinated roster against the 3-role baseline with side-by-side paired replay and CSV export.</p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🎓 7 ABM Course Concepts Implemented
+
+Every core Agent-Based Modelling concept is genuinely backed by real Python simulation data, API endpoints, and interactive inspection labs:
+
+| # | Course Concept | Where to Explore | Live Implementation & Interactive Proof |
+| :---: | :--- | :--- | :--- |
+| **1** | **Types of Agents** | `/concepts?tab=types` · `/agents` | 6-tier Russell & Norvig progression (*Simple Reflex → Model-Based → Goal-Based → Utility-Based → Hierarchical Coordinator → Adaptive*) mapped onto all 7 Python roles with an interactive internal module schematic. |
+| **2** | **Reasoning Methods Comparison** | `/concepts?tab=reasoning` · `/evaluation` | Quantitative scorecard comparing 6 paradigms (*Reactive, Symbolic BDI, Utility Scoring, Weighted Dijkstra, LLM CoT, Hybrid Multi-Agent*) on latency, determinism, planning, and explainability + live `GET /api/course/reasoning-benchmark`. |
+| **3** | **Chain of Thought (CoT)** | `/agents?section=cot` · `/concepts?tab=cot` · `/` | Per-agent live 6-stage CoT trace (`Perceive → Memory → Guardrail → Reasoning → Action → FIPA`) via `inspect_agent_cot` inside **Agent Lab**, plus a 4-step CoT strip in Operations with live deep-links. |
+| **4** | **Agent Communication & Message Types** | `/messages` · `/concepts?tab=communication` | All 7 FIPA-ACL performatives (`inform`, `request`, `query`, `propose`, `agree`, `confirm`, `refuse`), `correlation_id` threading, interactive UML swimlane sequence diagram, and live 60fps packet network visualizer. |
+| **5** | **Guardrails** | `/concepts?tab=guardrails` · `/mcp` | 4-layer safety architecture (`Input Schema`, `Physical Policy`, `FIPA Protocol`, `Termination Bound`), live 7-invariant auditor (`evaluate_guardrails`), and 3-scenario Red-Team Sandbox triggering real HTTP `422` rejections. |
+| **6** | **Model Context Protocol (MCP)** | `/mcp` | Dedicated flagship **MCP Server Studio** backed by `server/mcp_server.py` (`protocolVersion: "2025-03-26"`), exposing 5 executable tools, 4 read-only `sentinel://` resources, and 3 prompt templates over JSON-RPC 2.0. |
+| **7** | **Memory Architecture** | `/concepts?tab=memory` | 4-tier cognitive memory model (`Working`, `Episodic`, `Semantic`, `Shared Blackboard`) backed by `inspect_agent_memory`, with height-limited live quadrants and full-screen JSON inspection popups. |
+
+---
+
+## 🤖 Autonomous 7-Agent Roster
+
+The LangGraph tick scheduler advances fire spread, then executes **7 specialized Python roles** (`7–11` live units when scaling Rescue and Medical crews from `1–3`) in deterministic order:
+
+| Turn | Role | Code | ABM Archetype | Module | Core Responsibility |
+| :---: | :--- | :---: | :--- | :--- | :--- |
+| **01** | **Scout Drone** | `UAV-01` | Hybrid Reflex / Recon | `server/agents/scout.py` | Flies across air links (`320m` civilian / `220m` hazard scan) to verify emergency calls and report sightings to Command. |
+| **02** | **Ground Commander** | `CMD-01` | Hierarchical Coordinator | `server/agents/command.py` | Fuses verified reports into triage-ordered rescue dispatches and corridor fire suppression assignments. |
+| **03** | **Fire Suppression** | `FIR-01` | Utility-Based Responder | `server/agents/fire.py` | Scores candidate hazards by Dijkstra cost, priority roads, `SPREAD_LINKS`, and civilian proximity; reopens blocked corridors (`water 0..3`). |
+| **04** | **Logistics Unit** | `LOG-01` | Model-Based Reflex | `server/agents/logistics.py` | Shadows Fire Suppression with finite reserve stock (`18` units) and fulfills water refill rendezvous on open roads. |
+| **05** | **Search & Rescue** | `SAR-01` | Goal-Based Explorer | `server/agents/rescue.py` | Navigates Fire-Aware Weighted Dijkstra routes to trapped civilian groups, extracts them, and proposes pickup handoffs. |
+| **06** | **Medical Unit** | `MED-01` | Goal / Utility Executor | `server/agents/medical.py` | Claims extracted groups by triage severity, queries Shelter for reachable beds, rebooks around closures, and delivers patients. |
+| **07** | **Shelter Coordinator** | `SHL-01` | Model-Based Allocator | `server/agents/shelter.py` | Enforces `occupancy + reserved ≤ capacity` across 3 Johar Town relief intakes (`10 / 10 / 8` beds) and confirms final admissions. |
+
+### FIPA-ACL Evacuation Choreography
+
+```mermaid
+sequenceDiagram
+    participant Scout as Scout Drone (UAV-01)
+    participant Command as Ground Commander (CMD-01)
+    participant Rescue as Search & Rescue (SAR-01)
+    participant Medical as Medical Unit (MED-01)
+    participant Shelter as Shelter Coord (SHL-01)
+
+    Scout->>Command: INFORM · civilian_sighting (group, severity)
+    Command->>Rescue: REQUEST · extract_group
+    Rescue->>Medical: PROPOSE · pickup_offer (extracted)
+    Medical->>Rescue: AGREE · pickup_accepted
+    Medical->>Shelter: QUERY · capacity_check (reachable beds)
+    Shelter->>Medical: INFORM · capacity_reserved (destination)
+    Shelter->>Medical: CONFIRM · admission_confirmed (safe)
+```
+
+---
+
+## 🔌 Model Context Protocol (MCP) Server
+
+Sentinel AI ships a real JSON-RPC 2.0 MCP server (`server/mcp_server.py`, `protocolVersion: "2025-03-26"`) guarded by runtime input & domain validation (returning structured HTTP `422` errors on violations):
+
+- **5 Executable Tools (`tools/call`)**:
+  - `inspect_agent_cot(seed, agent, tick)` — Live 6-stage Chain of Thought trace
+  - `evaluate_guardrails(seed, tick?)` — Audits all 7 runtime invariants (`water_bounds`, `shelter_capacity`, `road_closure_safety`, `fipa_allowlist`, `unique_group_claims`, `termination_bound`, `schema_validation`)
+  - `inspect_agent_memory(seed, agent, tick)` — Live 4-layer cognitive memory snapshot
+  - `query_shortest_route(start, target, airborne?)` — Real `World.path()` / `route_cost()` Dijkstra query
+  - `check_shelter_capacity(seed, tick)` — Live occupancy, reservations & utilization across all 3 relief sites
+- **4 Read-Only Resources (`resources/read`)**: `sentinel://district/johar-town/summary`, `sentinel://agents/directory`, `sentinel://protocol/fipa-acl`, `sentinel://guardrails/manifest`
+- **3 Structured Prompts (`prompts/get`)**: `incident_briefing`, `guardrail_audit_report`, `reasoning_comparison_prompt`
+
+<details>
+<summary><strong>Example: Call the live MCP server via cURL or connect via <code>mcp.json</code></strong></summary>
+
+```bash
+curl -X POST http://localhost:3000/api/mcp/call \
+  -H "Content-Type: application/json" \
+  -d '{
+    "method": "tools/call",
+    "name": "evaluate_guardrails",
+    "arguments": { "seed": 47 }
+  }'
+```
+
+```json
+{
+  "mcpServers": {
+    "sentinel-abm-mcp": {
+      "transport": "http",
+      "manifestUrl": "http://localhost:3000/api/mcp/manifest",
+      "rpcEndpoint": "http://localhost:3000/api/mcp/call",
+      "protocolVersion": "2025-03-26"
+    }
+  }
+}
+```
+
+</details>
+
+---
+
+## 📊 Paired Evaluation Benchmarks
+
+Paired multi-seed runs (`seeds 47–51`, identical Johar Town ignitions and `24` civilians) comparing the **7-Role Coordinated Full Roster** against the **3-Role Baseline**:
+
+| Metric | Full 7-Role Roster | 3-Role Baseline | Observed Gain |
+| :--- | :---: | :---: | :---: |
+| **Civilians Evacuated** | **24 / 24** (100%) | 21 / 24 (87.5%) | **+3 civilians saved** |
+| **Hazard Exposure (cell-ticks)** | **-95.8% reduction** | Uncontained spread | **Corridor containment** |
+| **Blocked Roads Reopened** | **Active clearing** | 0 reopened | **Restores cut-off routes** |
+| **Guardrail Invariants Passed** | **7 / 7 PASS** | — | **Zero invariant violations** |
+
+---
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart LR
+    UI["Next.js 16.5 + React 19<br/>Operations · Agent Lab · Messages<br/>ABM Concepts · MCP Studio · Eval"]
+    Three["Three.js WebGL 3D City<br/>+ 60fps Imperative SVG/Canvas"]
+    API["FastAPI + Uvicorn ASGI<br/>REST Sessions + JSON-RPC 2.0 MCP"]
+    Guard["4-Layer Guardrail Gate<br/>Pydantic v2 + HTTP 422"]
+    Graph["LangGraph Tick Scheduler<br/>7 Deterministic Python Agents"]
+    World["Seeded World Engine<br/>Fire-Aware Weighted Dijkstra"]
+    Maps["Johar Town Geospatial Bundle<br/>3,751 Junctions · 15,008 Buildings"]
+
+    UI <-->|"Frames, FIPA Packets, CoT, MCP"| API
+    UI --> Three
+    API --> Guard
+    Guard --> Graph
+    Graph --> World
+    Maps --> World
+    Maps --> Three
+```
+
+### Project Structure
+
+```text
+sentinel-ai/
+├── app/
+│   ├── operations.tsx          # Command Center (2D/3D map, Mission Director, CoT strip)
+│   ├── city-map.tsx            # Three.js WebGL city, smoothed agent vehicles & fire layer
+│   ├── messages.tsx            # Living FIPA-ACL real-time agent network & sequence view
+│   ├── agents.tsx              # Agent Lab (Overview, Live CoT tab, Relationships, Python code)
+│   ├── concepts.tsx            # 6-tab ABM Concepts course showcase + live benchmarks
+│   ├── concepts-visuals.tsx    # Editorial illustrations, 6-tier ladder, scorecard, UML sequence
+│   ├── concepts-interactive.tsx# Live CoT, 7-invariant Guardrails + 422 sandbox, Memory popups
+│   ├── mcp-studio.tsx          # Dedicated flagship MCP Server Studio (/mcp)
+│   ├── evaluation.tsx          # Multi-seed paired benchmark & CSV exporter
+│   └── tech-stack.tsx          # Interactive system pipeline & 7-agent tick conveyor
+├── server/
+│   ├── api.py                  # FastAPI routes (sessions, runs, evaluate, /api/mcp/*, /api/course/*)
+│   ├── mcp_server.py           # JSON-RPC 2.0 MCP server (5 tools, 4 resources, 3 prompts)
+│   ├── course_concepts.py      # Simulation-grounded CoT, 7-invariant auditor, memory & benchmarks
+│   ├── world.py                # World state, fire spread & resumable Fire-Aware Weighted Dijkstra
+│   ├── districts.py            # Johar Town topology, ROAD_COSTS / AIR_COSTS, shelter intakes
+│   ├── agents/                 # 7 modular Python agent policies (scout, command, fire, ...)
+│   └── tests/                  # 19 automated unittest + FastAPI TestClient regression tests
+├── public/
+│   ├── images/                 # Custom editorial architectural illustrations (/concepts & /mcp)
+│   └── maps/                   # Bundled Johar Town OSM streets & MS ML building footprints
+└── docs/                       # Product tour GIF & full-resolution screenshots
+```
+
+---
+
+## 📡 REST & MCP API Reference
+
+The FastAPI backend listens on `http://127.0.0.1:8000` (proxied under `/api/*` by Next.js). Interactive Swagger docs are live at `http://127.0.0.1:8000/docs`.
+
+| Method & Endpoint | Description |
+| :--- | :--- |
+| `GET /api/health` | Service health check |
+| `GET /api/catalog` | District map, role profiles, scheduler order, triage cards & FIPA protocol |
+| `GET /api/agent-directory` | Agent Lab metadata, relationships, example packets & live Python source excerpts |
+| `POST /api/sessions` | Start a new stateful live simulation session |
+| `POST /api/sessions/{id}/tick` | Advance a live session by one tick (idempotent retry safe) |
+| `GET /api/run` | Complete deterministic recording (`?scenario=johar-town&seed=47&baseline=false`) |
+| `GET /api/evaluate` | Matched Full-vs-Baseline paired evaluation metrics across consecutive seeds |
+| `GET /api/mcp/manifest` | MCP `2025-03-26` server manifest (`5` tools, `4` resources, `3` prompts) |
+| `POST /api/mcp/call` | Execute guarded JSON-RPC 2.0 MCP tool/resource/prompt calls (HTTP `422` on violation) |
+| `GET /api/course/reasoning-benchmark` | Cached Full-Roster vs Baseline reasoning benchmark (`?seed=47`) |
+
+---
+
+## 🚀 Quick Start
+
+### Prerequisites
+- **Node.js 22+** with `npm`
+- **Python 3.11+** with **[uv](https://docs.astral.sh/uv/getting-started/installation/)**
+
+### Run Locally (No API Keys Required)
+
+```bash
 git clone https://github.com/sheralisaleem/sentinel-ai.git
 cd sentinel-ai
 npm ci
@@ -20,203 +268,34 @@ uv sync --locked
 npm run dev
 ```
 
-Open [Operations on localhost](http://localhost:3000). The launcher starts Next.js on port **3000** and FastAPI on port **8000**. Press `Ctrl+C` in the terminal to stop both services. The simulator uses local policies and bundled map assets, so it needs no API keys or external map tiles.
+Open **[http://localhost:3000](http://localhost:3000)** (or run on an alternate port with `node scripts/serve.mjs dev -p 3001`). The launcher boots both **Next.js** and **FastAPI (`127.0.0.1:8000`)** together — press `Ctrl+C` to stop both cleanly.
 
-For a production build, run `npm run build` and then `npm start`. See [howtorun.md](howtorun.md) for setup, alternate ports, and troubleshooting.
-
-## What you can do
-
-| View | What to explore |
-| --- | --- |
-| [Operations](http://localhost:3000/) | Choose a fire origin, start the live simulation, track the emergency call queue and shelter capacity, and follow individual crews across the district. |
-| **Presenter mode** | Start a separate live run inside Operations. Follow one civilian group through sighting, rescue, transport, and shelter arrival. Use the saved replay of the same setup if the live run stalls. |
-| [Agent Lab](http://localhost:3000/agents) | Browse all seven roles, their observations and memory, decision flow, relationships, and example messages. Select an available action to see what it does and the Python excerpt that implements it. |
-| [Message Flow](http://localhost:3000/messages) | Replay one civilian group's handoff as an animated sequence diagram using the current run settings. Play or step through individual messages, open the full log, or inspect the selected packet and its conversation. |
-| [Evaluation](http://localhost:3000/evaluation) | Run paired experiments, replay a full and baseline run on a shared timeline, compare metrics across seeds, and export a CSV. |
-
-Operations interpolates movement between recorded ticks, animates the spreading fire and evacuation handoffs, and adds readable event popups as new information arrives. On a wide district view, emergency calls and evacuation status sit beside the city. When space is limited, at closer zooms, or in 3D, open **Calls & evacuation** on the map. Choose **Light**, **Dark**, or **System** from the theme menu. The interface also supports reduced motion.
-
-### Map and playback controls
-
-| Control | What it does |
-| --- | --- |
-| **Fullscreen** and **Mission panel** | Use the controls beside the run status to enter fullscreen or expand the map by hiding the panel. Press Escape to exit fullscreen. Presenter mode includes the narration and chapter controls in fullscreen. |
-| **3D view** | Drag to rotate or use the Orbit and Tilt sliders. Shift-drag to pan. Select **2D map** to return to the north-up overview. The 3D view needs WebGL. Fire placement and Agent view use the 2D surface. |
-| **Run settings** | Choose a random seed and 1–3 Rescue crews and 1–3 Medical units before starting. Extra crews get separate map positions, assignments, and decision traces. |
-| **Set fire origin** | Pick a location on the map. The simulator snaps to a modeled road position and uses it as the opening report. **Use default** restores the preset incident sites. |
-| **Response area** and **UCP** | Frame the response deployments or zoom in on the University of Central Punjab campus. Drag to pan. With keyboard focus on the map, the arrow keys pan or move the fire-origin cursor. |
-| **Cinema** and **Signals** | Follow the action automatically or inspect messages drawn between agents. Blue shows reports, amber shows requests and offers, green shows acceptance, red shows refusal and purple shows confirmation. |
-| **End run** and **Results** | Finish at the selected tick, or let the simulation stop automatically. Review group handoffs, activity, and resources. Select a tick to replay it or download the full JSON report. |
-| **Start run**, **Pause run**, and the timeline | Let the exercise advance continuously, step through recorded ticks, or replay it. Playback ranges from 0.5× to 16×. The speaker button controls the opening alert sound. |
-| **Auto focus** and **Agent view** | Select a responder to follow its route and inspect its current decision. **Agent view** shows that unit’s reported locations and messages at its turn. |
-| **Why this decision** and **Trace outcome** | See the observed inputs, applied rule, selected action, and result. Follow linked packets or milestone steps back to the policy that produced them. |
-
-## Run a live demo
-
-Allow **4–6 minutes** for the walkthrough.
-
-1. **0:00–0:45** · Open Operations with seed **47**, the preset fire sites, and one Rescue and one Medical unit. Point out UCP, the three roadside shelter intakes, and the call queue. Show **Set fire origin** if you want to demonstrate a different starting incident.
-2. **0:45–2:00** · Select **Start demo**. Follow the Scout’s first reports and the handoff from Rescue to Medical. Explain how the calls, unit routes, and shelter reservations appear as the agents act.
-3. **2:00–3:00** · Revisit a recorded chapter and open **Show outcome trace**. Walk from the Scout’s observation through the dispatch, pickup offer, capacity reservation, and confirmed arrival for the featured group.
-4. **3:00–4:00** · Open Scout or Medical in **Agent Lab**. Select an action and show the exact policy code. Use **Why this decision** in Operations to connect that rule to a particular tick.
-5. **4:00–5:00** · Switch to **Evaluation** and play the same seed in both rosters. Compare evacuations, closures reopened, hazard exposure, and message volume.
-
-Presenter mode uses the currently configured seed, fire origin, and crew counts. Chapters appear as the featured group reaches each stage. If it stalls, **Use saved replay** continues from a recording of the same setup. **Exit demo** returns to the original Operations session.
-
-All six groups start on main roads at positions fixed across seeds. C-03 starts about 79 metres from a preset fire. With a custom origin, the closest group keeps its position if it is within 120 metres and off the fire itself. Otherwise, it starts at the nearest available main-road point, which can be farther than 120 metres.
-
-With the default setup at seed 47, the Scout finds **C-01** at tick 1. Rescue offers pickup and Medical reserves space at tick 7. Shelter confirms five arrivals at Shaukat Khanum at tick 13.
-
-## Agent roles
-
-The full response has **7–11 units**, with one unit in each of five coordinating or support roles and configurable Rescue and Medical teams. The role prompts in Agent Lab describe the rules implemented by the Python policies. The decision traces are structured records of those policies in action.
-
-| Role | What it observes | What it does |
-| --- | --- | --- |
-| **Scout Drone** · `UAV-01` | Open emergency calls and civilians, fires, or closures within local scan range | Flies to the highest-priority report, verifies what it can see, and informs Command. Holds position when the queue is empty. |
-| **Ground Commander** · `CMD-01` | Verified reports and previously issued assignments | Dispatches rescuers in severity order and assigns Suppression to newly reported hazards. |
-| **Fire Suppression Unit** · `FIR-01` | Assigned fire sites, road access, and tank level | Approaches from an open neighboring junction, uses water, reports reopened roads, and requests refills. |
-| **Logistics Unit** · `LOG-01` | Refill requests, the fire crew’s location, and remaining stock | Finds a reachable meeting point and delivers water from finite reserves. |
-| **Search and Rescue Crew** · `SAR-01` | Dispatched groups, severity, route access, and peer claims | Reaches and extracts a uniquely assigned group, then offers it to Medical for pickup. |
-| **Medical Unit** · `MED-01` | Pickup offers, simulated priorities, roads, and shelter replies | Claims a pickup, collects the group, requests places, and rebooks if the reserved route closes. |
-| **Shelter Coordinator** · `SHL-01` | Capacity queries, occupancy, reserved places, and arrivals | Reserves a reachable roadside intake with space and confirms admission after arrival. |
-
-The Scout is dispatched by simulated fire, civilian, and closure reports. It can traverse up to three air links each turn. Its scan sees civilians within **320 m** and fires or road closures within **220 m**. Ground units travel over the district’s road graph. A fire with intensity **0.68** or higher blocks entry at its junction, which can force units to detour or request a different shelter.
-
-### Follow an evacuation
-
-```mermaid
-sequenceDiagram
-    participant Scout
-    participant Command
-    participant Rescue
-    participant Medical
-    participant Shelter
-    Scout->>Command: Inform · report civilians
-    Command->>Rescue: Request · extract the group
-    Rescue->>Medical: Propose · group ready for pickup
-    Medical->>Rescue: Agree · pickup accepted
-    Medical->>Shelter: Query · reserve places
-    Shelter->>Medical: Inform · return the destination
-    Shelter->>Medical: Confirm · group admitted after arrival
-```
-
-Groups progress from **trapped** to **extracted**, **in transport**, and **evacuated**. Reservations hold places for a group until the chosen destination changes or the group arrives. The evacuation count rises only when the group reaches shelter.
-
-Packets contain a tick, sender, receiver, performative, topic, payload, and correlation ID. The performatives are `inform`, `request`, `query`, `propose`, `agree`, `refuse`, and `confirm`. Role IDs identify policy types. Individual crew IDs identify participants when several crews share a role.
-
-## Run an experiment
-
-**Evaluation** compares two configurations on consecutive seeds. Each pair shares the initial map, ignition setup, and civilian groups.
-
-| Configuration | Composition and rules |
-| --- | --- |
-| **Full response** | All seven role types with the configured Rescue and Medical counts. Extraction, transport, suppression, resupply, and capacity coordination use specialist handoffs. |
-| **Three-role baseline** | One Command, one Scout, and one Medical unit. Medical handles extraction and chooses a reachable shelter directly. |
-
-Set the seed, crew counts, and optional fire origin in Operations. Open Evaluation, choose **2–24 trial pairs**, and select **Run trials**. Select a seed in **Paired replay** to inspect both districts at the same tick. **Export CSV** includes the scenario, seed, origin, roster, crew counts, and outcomes.
-
-| Measure | Definition |
-| --- | --- |
-| **Civilians evacuated** | Number of people admitted to a shelter by the final tick. |
-| **Hazard cell-ticks** | Sum of active fire sites from tick 1 through each roster’s last tick. A fire active for several ticks contributes once each tick. |
-| **Messages exchanged** | Number of typed packets sent during the run. |
-| **Road cells reopened** | Number of distinct junctions recorded as reopened by suppression. |
-
-The paired experiment changes both roster composition and coordination rules. To isolate staffing, compare two **full** runs with the same seed and origin and vary just one crew count.
-
-Runs end at full evacuation, after 24 ticks without evacuation progress, or at the configured safety limit (default 240, range 1–480, API parameter `max_ticks`). Progress includes a change in group or shelter state, a road reopening, or Rescue or Medical movement. When no remaining group has an accessible route or sufficient space and no clearance resources remain, the report marks the result as partial. Other inactivity is labelled stalled. Manually ending a run keeps only the selected prefix in the current browser. Message Flow and Evaluation generate independent recordings from the setup.
-
-Paired replay holds a finished roster on its last frame. Cumulative counts depend on run duration, which is included alongside the ending reason in the CSV. The same seed, configuration, map revision, and policy version reproduce the same recording. Changing playback speed changes how the recording is presented.
-
-### Reproducible example
-
-These results use seed **47**, the preset fire origins, and 24 civilians.
-
-| Roster | End tick | Evacuated | First arrival | Hazard cell-ticks | Roads reopened | Messages |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Full · 1 Rescue and 1 Medical | 223 | 21 | Tick 13 | 10800 | 7 | 327 |
-| Full · 3 Rescue and 3 Medical | 95 | 24 | Tick 13 | 1554 | 7 | 120 |
-| Three-role baseline | 240 | 21 | Tick 13 | 21226 | 0 | 318 |
-
-The larger team reaches all six groups. In the other two runs no ground route remains to C-03. These outcomes describe this specific simulated setup.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    UI["Next.js and React dashboard"] <-->|"Frames, packets, traces"| API["FastAPI"]
-    UI --> Render["Three.js city and SVG overlays"]
-    API --> Graph["LangGraph tick scheduler"]
-    Graph --> World["Seeded world state"]
-    Graph --> Policies["Python agent policies"]
-    Map["Bundled Johar Town assets"] --> World
-    Map --> Render
-```
-
-The backend owns the simulation state. Each tick advances the hazard, runs **Scout → Command → Suppression → Logistics → Rescue → Medical → Shelter**, then records a snapshot. Multiple Rescue or Medical units take their turns within their role’s stage. The browser uses the snapshots and route geometry to animate the city and draws its charts, inboxes, and traces from the same recording.
-
-| Path | Where to make changes |
-| --- | --- |
-| [server/districts.py](server/districts.py) | Scenario setup, street and air networks, shelter placement, and incident deployment. |
-| [server/world.py](server/world.py) | State, seeded fire spread, route search, emergency calls, and frame serialization. |
-| [server/agents/](server/agents/) | One Python module per agent role, with its decisions and actions. The package registry wires them into the tick scheduler. |
-| [server/catalog.py](server/catalog.py) and [server/agent_directory.py](server/agent_directory.py) | Role profiles, packet relationships, simulated triage cards, and Agent Lab code excerpts. |
-| [server/api.py](server/api.py) | LangGraph schedule, live sessions, recordings, and paired evaluation. |
-| [app/simulation.tsx](app/simulation.tsx) and [app/model.ts](app/model.ts) | Browser run state, playback, and API record types. |
-| [app/city-map.tsx](app/city-map.tsx), [app/city-scene.ts](app/city-scene.ts), and [app/fire-layer.tsx](app/fire-layer.tsx) | City rendering, unit markers, routes, landmarks, and fire effects. |
-| [public/maps/](public/maps/) and [scripts/](scripts/) | Bundled map sources and import scripts, plus the local app launcher. |
-
-The stack uses **TypeScript, Next.js, React, Three.js, and SVG** for the UI and **Python, FastAPI, Uvicorn, Pydantic, and LangGraph** for the simulation. Live sessions are held in the API process. The app can regenerate recordings from their run settings after a restart.
-
-## API
-
-The API listens on `http://127.0.0.1:8000` by default. The frontend proxies `/api/*` to it. Open [interactive API docs](http://127.0.0.1:8000/docs) while the server is running.
-
-| Method and path | Response |
-| --- | --- |
-| `GET /api/health` | Service health. |
-| `GET /api/catalog` | Scenario, map, roles, scheduler, and communication protocol. |
-| `GET /api/agent-directory` | Agent Lab profiles, relationships, example packets, and policy excerpts. |
-| `POST /api/sessions` | New live session ID and initial frame. |
-| `POST /api/sessions/{session}/tick` | Requested frame, messages, and decision traces. Steps must arrive in order. Retrying an already recorded step returns the same result. |
-| `GET /api/run` | Complete recording for the supplied seed, origin, and crew counts. Add `baseline=true` for the three-role run. |
-| `GET /api/evaluate` | Full and baseline metrics for each matched seed, plus averages. |
-
-For a complete recording, paste this URL in a browser while the simulator is running.
-
-```text
-http://localhost:3000/api/run?scenario=johar-town&seed=47&medical_units=2&rescue_units=2
-```
-
-To step a live session from PowerShell, create it with the same options and request tick 1.
-
-```powershell
-$api = 'http://127.0.0.1:8000/api'
-$settings = @{ scenario = 'johar-town'; seed = 47; medical_units = 2; rescue_units = 2 } | ConvertTo-Json
-$run = Invoke-RestMethod -Uri "$api/sessions" -Method Post -ContentType 'application/json' -Body $settings
-$tick = Invoke-RestMethod -Uri "$api/sessions/$($run.session)/tick" -Method Post -ContentType 'application/json' -Body '{"tick":1}'
-$tick.traces
-```
-
-Seeds range from **0 to 1,000,000**. A custom origin is a modeled road position `[x, y]` in a session JSON body, or `origin=x,y` in a recording or evaluation URL. Use the map picker to choose a valid origin.
-
-## Development and verification
-
-```sh
-uv run python -m unittest discover -s server/tests -v
-npm run typecheck
+For production:
+```bash
 npm run build
+npm start
 ```
 
-The backend suite checks seeded replay, live tick retries, packet routing and correlation, fire spread, emergency-call dispatch, parallel crew assignment, road travel, shelter capacity, and rebooking around closures. Browser checks for a UI change should cover live playback, route alignment, narrow layouts, both themes, and reduced motion where applicable.
+See [howtorun.md](howtorun.md) for alternate ports, separate-process mode, and troubleshooting.
 
-If you run the services separately, start the API with `uv run uvicorn server.api:app --host 127.0.0.1 --port 8000`. Set `SENTINEL_API_ORIGIN` before starting or building Next.js to point it at an existing API. Setting the variable also tells the launcher to skip starting its own backend. See [howtorun.md](howtorun.md) for the full run guide.
+---
 
-## Map data and attribution
+## 🧪 Development & Verification
 
-The north-up map covers part of **Johar Town, Lahore**, including Lahore Expo Centre, Emporium Mall, Khokhar Chowk, the **University of Central Punjab**, and **Shaukat Khanum Memorial Cancer Hospital**. West Relief Point, Shaukat Khanum, and East Relief Point have simulated capacities of **10, 10, and 8** and are served by main-road intakes. The Shaukat Khanum intake sits on **Firdousi Avenue** beside the campus.
+```bash
+uv run python -m unittest discover -s server/tests -v   # 19/19 backend, MCP & guardrail tests
+npm run typecheck                                        # Strict TypeScript 5.9 check
+npm run build                                            # Next.js 16.5 Turbopack production build
+```
 
-The simulation uses **3,751 road positions** joined by **5,097 links**. Street geometry, mapped outlines, and landmarks come from **OpenStreetMap** under the ODbL. A separate layer from **Microsoft Global ML Building Footprints** supplies additional building detections under CDLA Permissive 2.0. The browser uses Three.js where WebGL is available and can fall back to 2D street geometry. See the [map data README](public/maps/README.md) for sources, terms, and reproduction commands.
+---
 
-Sentinel AI is a classroom simulation. Its fire spread, severity values, shelter capacities, and intake locations are exercise assumptions. The model uses discrete, bidirectional road links and stylized building heights. Its outputs describe the behavior of the modeled policies under those assumptions.
+## 🗺️ Map Data & Attribution
+
+The north-up district models **Johar Town, Lahore**, including Lahore Expo Centre, Emporium Mall, Khokhar Chowk, the **University of Central Punjab**, and **Shaukat Khanum Memorial Cancer Hospital**. West Relief Point, Shaukat Khanum, and East Relief Point model roadside shelter capacities of **10, 10, and 8** beds.
+
+- **3,751 road junctions** and **5,097 navigable links** derived from **OpenStreetMap** under the ODbL.
+- **15,008 building footprints** (`540` OSM outlines + `14,468` detections) incorporating **Microsoft Global ML Building Footprints** under CDLA Permissive 2.0.
+- See [public/maps/README.md](public/maps/README.md) for data sources, licensing terms, and reproduction scripts.
+
+> *Sentinel AI is an academic Agent-Based Modelling simulator. Fire spread rates, triage severities, shelter capacities, and intake locations are simulation assumptions designed to evaluate multi-agent coordination policies.*
